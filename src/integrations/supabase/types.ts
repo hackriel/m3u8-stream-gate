@@ -46,6 +46,7 @@ export type Database = {
           start_time: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           active_time?: number
           always_on?: boolean
@@ -119,6 +120,7 @@ export type Database = {
           id: string
           target: string
         }
+        ComputedFields: never
         Insert: {
           command: string
           consumed_at?: string | null
@@ -149,6 +151,7 @@ export type Database = {
           process_id: number
           reason: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           emit_msg?: string | null
