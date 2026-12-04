@@ -44,6 +44,7 @@ export type Database = {
           source_mode: string
           source_url: string
           start_time: number
+          tdmax_channel_id: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -76,6 +77,7 @@ export type Database = {
           source_mode?: string
           source_url?: string
           start_time?: number
+          tdmax_channel_id?: string | null
           updated_at?: string
         }
         Update: {
@@ -107,6 +109,7 @@ export type Database = {
           source_mode?: string
           source_url?: string
           start_time?: number
+          tdmax_channel_id?: string | null
           updated_at?: string
         }
         Relationships: []

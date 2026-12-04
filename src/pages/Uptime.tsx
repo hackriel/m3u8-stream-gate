@@ -37,7 +37,8 @@ const SOURCE_LABEL: Record<SourceKind, string> = {
 function sourceKind(id: number, mode: string | null): SourceKind {
   if ((NAMES[id] || "").toUpperCase().includes("SRT")) return "srt";
   if (mode && mode.startsWith("telecable")) return "telecable";
-  if (mode === "scraping" || mode === "official") return "tdmax";
+  if (id === 10 && mode === "official") return "other";
+  if (mode === "scraping" || mode === "official" || mode === "tdmax") return "tdmax";
   return "other";
 }
 

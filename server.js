@@ -27,8 +27,7 @@ import { playlistOutputKbps } from './output-bitrate.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from './channel-life-rules.js';
 import { telecableInputArgs, classifyStreamFailure } from './streaming-transport.js';
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
-import { disney8EncodingArgs } from './disney8-output.js';
-import { splitJitterBufferArgs, startJitterBufferedEncoder } from './hls-jitter-buffer.js';
+import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
 import { startFiller as foxStartFiller, stopFillerAndWait as foxStopFillerAndWait, isFillerActive as foxIsFillerActive, isFillerSupported as foxIsFillerSupported } from './fox-filler.js';
 
@@ -694,7 +693,7 @@ const CHANNEL_MAP = {
 };
 
 // Procesos que emiten a HLS local en vez de RTMP
-const HLS_OUTPUT_PROCESSES = new Set(['0', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29']);
+const HLS_OUTPUT_PROCESSES = new Set(['0', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29']);
 // Mapa de slug HLS por proceso (para la ruta /live/<slug>/playlist.m3u8)
 // FUTV (11), FUTV ALTERNO (17) y FUTV SRT (18) comparten slug 'futv' a propósito:
 // los 3 emiten al MISMO destino HLS local (/live/futv/playlist.m3u8) por métodos distintos
@@ -707,7 +706,7 @@ const HLS_OUTPUT_PROCESSES = new Set(['0', '11', '12', '13', '14', '15', '16', '
 // Disney 7 (ID 0) — M3U file passthrough con perfil VLC-like — también emite al slug 'Disney7'.
 // FOX+ URL (24), FOX+ SRT (22) y FOX+ ALTERNO (26) comparten slug 'foxmas' → mutex automático por slug HLS.
 // FOX URL (25) y FOX SRT (23) comparten slug 'fox' → mutex automático por slug HLS.
-const HLS_SLUG_MAP = { '0': 'Disney7', '11': 'futv', '12': 'Tigo', '13': 'Teletica', '14': 'Tdmas1', '15': 'Canal6', '16': 'Disney7', '17': 'futv', '18': 'futv', '19': 'Disney7', '20': 'Canal6', '21': 'Teletica', '22': 'foxmas', '23': 'fox', '24': 'foxmas', '25': 'fox', '26': 'foxmas', '27': 'Canal8', '28': 'Canal2', '29': 'canal13sinart' };
+const HLS_SLUG_MAP = { '0': 'Disney7', '10': 'Disney8', '11': 'futv', '12': 'Tigo', '13': 'Teletica', '14': 'Tdmas1', '15': 'Canal6', '16': 'Disney7', '17': 'futv', '18': 'futv', '19': 'Disney7', '20': 'Canal6', '21': 'Teletica', '22': 'foxmas', '23': 'fox', '24': 'foxmas', '25': 'fox', '26': 'foxmas', '27': 'Canal8', '28': 'Canal2', '29': 'canal13sinart' };
 
 // ───────────────────────────────────────────────────────────────────────
 // TELETICA URL (ID 13) — selector de fuente: 'official' | 'scraping'
@@ -805,8 +804,8 @@ const TELECABLE_MIN_RELOGIN_INTERVAL_MS = 20_000;    // anti-abuse rate-limit
 // pid '0' (Disney 7) acepta content-id DINÁMICO desde el frontend (dropdown);
 // pid '27' (Canal 8 URL) = MULTIMEDIOS y pid '28' (Canal 2 URL) = CDR son
 // canales TELECABLE-ONLY (sin modo histórico).
-// pid '10' (Disney 8) también acepta content-id DINÁMICO (dropdown), pero su
-// salida es el RTMP destino manual pegado por el usuario (no HLS local).
+// pid '10' (Disney 8) también acepta content-id DINÁMICO (dropdown) y emite
+// siempre a su salida HLS fija /live/Disney8/playlist.m3u8.
 const TELECABLE_PROCESSES = new Set(['0','10','11','13','14','15','24','25','27','28','29']);
 // Matchers: probamos primero content-id exacto; si no aparece en la playlist,
 // caemos a patrones por nombre. Tolerante a renombres del CDN Telecable.
@@ -882,6 +881,44 @@ const isTelecableVlcMode = (pid) =>
 // Aliases con nombre nuevo (más claros). Mantenemos los viejos por compat.
 const getTelecableSourceMode = getFoxSourceMode;
 const setTelecableSourceMode = setFoxSourceMode;
+
+// Disney 8 tiene tres fuentes y una única salida HLS. El canal TDMax se
+// persiste aparte para que recovery, reinicios y otros dispositivos conserven
+// exactamente FUTV, TDmas 1 o Teletica, sin confundirlo con Telecable.
+const disney8NonTelecableMode = new Map([['10', 'official']]); // 'official' | 'tdmax'
+let disney8TdmaxChannelId = DISNEY8_DEFAULT_TDMAX_CHANNEL_ID;
+const getDisney8SourceMode = () =>
+  isTelecableMode('10') ? 'telecable' : (disney8NonTelecableMode.get('10') || 'official');
+const setDisney8Source = (mode, channelId = disney8TdmaxChannelId) => {
+  const normalized = normalizeDisney8SourceMode(mode);
+  if (normalized === 'tdmax') {
+    const selected = getDisney8TdmaxChannel(channelId);
+    if (!selected) throw new Error('Canal TDMax inválido para Disney 8');
+    disney8TdmaxChannelId = selected.id;
+  }
+  disney8NonTelecableMode.set('10', normalized === 'tdmax' ? 'tdmax' : 'official');
+  if (normalized === 'telecable') {
+    setTelecableSourceMode('10', 'telecable');
+  } else {
+    telecableSourceMode.set('10', 'scraping');
+    setTelecableProfile('10', 'default');
+  }
+  if (supabase) {
+    supabase.from('emission_processes').update({
+      source_mode: normalized,
+      tdmax_channel_id: disney8TdmaxChannelId,
+    }).eq('id', 10).then(({ error }) => {
+      if (error) console.error('[disney8] persist source error:', error.message);
+    });
+  }
+  return { mode: normalized, channelId: disney8TdmaxChannelId };
+};
+
+function getRecoveryChannelConfig(pid) {
+  const key = String(pid);
+  if (key === '10') return disney8RecoveryChannel(getDisney8SourceMode(), disney8TdmaxChannelId);
+  return CHANNEL_MAP[key] || null;
+}
 
 // Login + playlist + busca canal por content-id. Devuelve URL firmada lista para
 // que FFmpeg la consuma. NO se cachea entre procesos: cada pid hace su login
@@ -2174,7 +2211,7 @@ const markProcessManuallyStopped = (processId) => {
 // FUTV URL (11), Teletica URL (13), TDMAS 1 URL (14), FOX+ URL (24) y FOX URL (25).
 // Si caen tras horas, reusar la misma URL solo provoca 403/404/stall. Deben ir
 // directo a scraping fresco para obtener token + cookies nuevos.
-const QUICK_RETRY_DISABLED_PROCESSES = new Set(['11', '13', '14', '24', '25']);
+const QUICK_RETRY_DISABLED_PROCESSES = new Set(['10', '11', '13', '14', '24', '25']);
 
 // Última configuración útil conocida para no depender 100% de la base en un recovery
 const lastKnownStreamState = new Map(); // Map<processId, { source_m3u8, target_rtmp, updatedAt }>
@@ -2379,7 +2416,7 @@ setInterval(() => {
     const lastFrame = lastFrameTime.get(processId);
     const status = emissionStatuses.get(processId);
     const runtimeMs = Date.now() - (processData.startTime || Date.now());
-    const isScrapedProcess = !!CHANNEL_MAP[String(processId)];
+    const isScrapedProcess = !!getRecoveryChannelConfig(String(processId));
 
     // Caso 1: proceso pegado arrancando y nunca produjo el primer frame
     // Univision necesita hasta 90s porque su CDN es lento con IPs de datacenter
@@ -2429,8 +2466,8 @@ setInterval(() => {
         console.error(`Watchdog start: error matando proceso ${processId}:`, e);
       }
 
-      if (['24', '25'].includes(String(processId)) && CHANNEL_MAP[String(processId)]) {
-        const { channelId, channelName } = CHANNEL_MAP[String(processId)];
+      if (['24', '25'].includes(String(processId)) && getRecoveryChannelConfig(String(processId))) {
+        const { channelId, channelName } = getRecoveryChannelConfig(String(processId));
         ignoredLateCloseProcesses.add(processData.process);
         ffmpegProcesses.delete(processId);
         lastFrameTime.delete(processId); lastFrameNumber.delete(processId);
@@ -3594,7 +3631,7 @@ app.post('/api/local-scrape', async (req, res) => {
     recent.push(now);
     localScrapeCallLog.set(key, recent);
 
-    const channelName = CHANNEL_MAP[process_id]?.channelName || `Canal ${channel_id.substring(0, 8)}`;
+    const channelName = getRecoveryChannelConfig(process_id)?.channelName || `Canal ${channel_id.substring(0, 8)}`;
     const useProxy = PROXY_PROCESSES.has(String(process_id));
     const account = accountForProcess(process_id);
     const result = await scrapeStreamUrlLocal(channel_id, channelName, { useProxy, account, processId: process_id });
@@ -3661,7 +3698,8 @@ app.post('/api/emit', async (req, res) => {
       user_agent: customUserAgent = null,
       output_profile = null,
       source_mode = null, // Teletica URL (13): 'official' | 'scraping'
-      telecable_content_id = null, // Disney 7 pid 0: contentId elegido en dropdown
+      telecable_content_id = null, // Disney 7/8 y Canal 13: contentId elegido en dropdown
+      tdmax_channel_id = null, // Disney 8: FUTV, TDmas 1 o Teletica
     } = req.body;
     // Anti-doble-emit: si llega un segundo POST /api/emit para el mismo pid
     // mientras el primero todavía está arrancando, devolvemos 409 y NO
@@ -3696,10 +3734,20 @@ app.post('/api/emit', async (req, res) => {
     let effectiveSourceM3u8 = source_m3u8;
     const isHlsOutput = HLS_OUTPUT_PROCESSES.has(process_id);
     const isYouTubeOutput = !isHlsOutput && isYouTubeDestination(target_rtmp);
-    const isDisney8RtmpCompatibility = process_id === '10' && !isHlsOutput && !isYouTubeOutput && !outputProfile.passthrough && !isPassthroughBlock;
     const youtubeError = !isHlsOutput ? validateYouTubeOutput(target_rtmp, outputProfile, isPassthroughBlock) : null;
     if (youtubeError) return res.status(400).json({ error: youtubeError });
     const isTigoHdmiProcess = process_id === '12' && TIGO_USE_HDMI;
+
+    // Disney 8: Oficial (M3U), Telecable o TDMax. TDMax siempre se resuelve
+    // desde el VPS para que la sesión y la IP de descarga coincidan.
+    if (process_id === '10' && !is_recovery && source_mode) {
+      try {
+        const selected = setDisney8Source(source_mode, tdmax_channel_id || disney8TdmaxChannelId);
+        sendLog('10', 'info', `🎛️ Disney 8: fuente ${selected.mode.toUpperCase()}${selected.mode === 'tdmax' ? ` · ${getDisney8TdmaxChannel(selected.channelId)?.name}` : ''}`);
+      } catch (error) {
+        return res.status(400).json({ error: error.message });
+      }
+    }
 
     // ── TELETICA URL (13): persistir modo enviado por el frontend y, si es
     //    'official', sobrescribir el source con la URL fija de Bradmax CDN.
@@ -3738,8 +3786,9 @@ app.post('/api/emit', async (req, res) => {
       const isVlc = source_mode === 'telecable_vlc';
       sendLog(process_id, 'info', `🎛️ Modo TELECABLE${isVlc ? ' + perfil Disney7 (VLC LIKE)' : ''} activado (pid ${process_id})`);
       telecableFailureCount.set(String(process_id), 0);
-    } else if (TELECABLE_PROCESSES.has(String(process_id)) && !is_recovery && source_mode && source_mode !== 'telecable' && source_mode !== 'telecable_vlc') {
-      // Cualquier otro source_mode (scraping/official) desactiva Telecable.
+    } else if (process_id !== '10' && TELECABLE_PROCESSES.has(String(process_id)) && !is_recovery && source_mode && source_mode !== 'telecable' && source_mode !== 'telecable_vlc') {
+      // Otros pids: scraping/official desactiva Telecable. Disney 8 ya guardó
+      // su modo específico (official/tdmax) en setDisney8Source.
       setTelecableSourceMode(process_id, 'scraping');
     }
     if (isTelecableMode(process_id)) {
@@ -3778,6 +3827,30 @@ app.post('/api/emit', async (req, res) => {
       } catch (e) {
         sendLog(process_id, 'error', `❌ No se pudo obtener URL Telecable: ${e.message}`);
         return res.status(502).json({ error: `Telecable: ${e.message}` });
+      }
+    }
+
+    if (process_id === '10' && getDisney8SourceMode() === 'tdmax' && !is_recovery) {
+      const selected = getDisney8TdmaxChannel(disney8TdmaxChannelId);
+      if (!selected) return res.status(400).json({ error: 'Seleccioná un canal TDMax válido' });
+      try {
+        sendLog('10', 'info', `🔐 Disney 8 TDMax: obteniendo URL fresca de ${selected.name}...`);
+        const result = await scrapeStreamUrlLocal(selected.id, selected.name, {
+          useProxy: false,
+          account: accountForProcess('10'),
+          processId: '10',
+        });
+        if (!result.url) throw new Error(result.error || 'No se obtuvo URL');
+        effectiveSourceM3u8 = result.url;
+        scrapeSessionCache.set('10', {
+          cookies: result.cookies || null,
+          accessToken: result.accessToken || null,
+          timestamp: Date.now(),
+        });
+        sendLog('10', 'success', `✅ Disney 8 TDMax: ${selected.name} listo para salida HLS`);
+      } catch (error) {
+        sendLog('10', 'error', `❌ Disney 8 TDMax: ${error.message}`);
+        return res.status(502).json({ error: `TDMax: ${error.message}` });
       }
     }
 
@@ -3836,7 +3909,7 @@ app.post('/api/emit', async (req, res) => {
     // En modo Telecable (cualquier pid), la URL firmada ya viene resuelta por login
     // directo desde el VPS — NO se debe scrapear vía Pi5/TDMax. Saltar el refresh JIT.
     const isAnyTelecable = isTelecableMode(process_id);
-    if (!isTigoHdmiProcess && !isAnyTelecable && PROXY_PROCESSES.has(process_id) && CHANNEL_MAP[process_id]) {
+    if (!isTigoHdmiProcess && !isAnyTelecable && PROXY_PROCESSES.has(process_id) && getRecoveryChannelConfig(process_id)) {
       const cached = scrapeSessionCache.get(process_id);
       const cacheAgeMs = cached?.timestamp ? Date.now() - cached.timestamp : Infinity;
       const skipRefresh = is_recovery && cacheAgeMs < 10000;
@@ -3844,7 +3917,7 @@ app.post('/api/emit', async (req, res) => {
       if (skipRefresh) {
         sendLog(process_id, 'info', `♻️ Reusando URL fresca del Quick Retry (scrapeada hace ${Math.round(cacheAgeMs / 1000)}s) — sin doble scrape`);
       } else {
-        const { channelId, channelName } = CHANNEL_MAP[process_id];
+        const { channelId, channelName } = getRecoveryChannelConfig(process_id);
         sendLog(process_id, 'info', `🔄 Refrescando URL via Pi5 (token de 60s)...`);
         const fresh = await scrapeStreamUrlLocal(channelId, channelName, { useProxy: true, account: accountForProcess(process_id), processId: process_id });
         if (fresh.url) {
@@ -4072,7 +4145,8 @@ app.post('/api/emit', async (req, res) => {
     // Nota: para procesos OBS-ingest (SRT) el spawn real ocurre en `startSrtIngest`,
     // así que estas variables solo aplican a flujos HLS/RTMP convencionales.
     const isRtmpInputSource = isManualObsIngest; // (legacy alias, kept for branch below)
-    const isManualProcess = MANUAL_URL_PROCESSES.has(String(process_id)) && !isRtmpInputSource;
+    const isManualProcess = MANUAL_URL_PROCESSES.has(String(process_id)) && !isRtmpInputSource
+      && !(process_id === '10' && getDisney8SourceMode() === 'tdmax');
     const isCanal6UrlProcess = String(process_id) === '15';
     let refererDomain = 'https://www.tdmax.com/';
     let originDomain = 'https://www.tdmax.com';
@@ -4167,7 +4241,7 @@ app.post('/api/emit', async (req, res) => {
     const isProxyScrapedSource = PROXY_PROCESSES.has(String(process_id)) && isTeleticaSource;
 
     const hardenedLiveInputArgs = [];
-    const isScrapedChannel = !!CHANNEL_MAP[process_id];
+    const isScrapedChannel = !!getRecoveryChannelConfig(process_id);
     // FUTV ALTERNO (17) NO está en CHANNEL_MAP (para no chocar en recovery con FUTV/11),
     // pero recibe la misma URL master de TDMax → necesita Variant Pinning igual que los scrapeados.
     // FOX+ ALTERNO (26) idem (URL TDMax eventual pegada por el usuario).
@@ -4252,11 +4326,7 @@ app.post('/api/emit', async (req, res) => {
     // ID 19 (RANDOM Disney 7) hereda -re de Disney 7 para pacing HLS correcto.
     // Telecable NUNCA usa -re: el CDN ya pacing por segmentos y -re causa
     // que FFmpeg se quede esperando datos que el CDN no envía hasta EOF.
-    // EXCEPCIÓN: salida RTMP (Disney 8 pid 10). Sin -re FFmpeg lee el backlog
-    // Telecable a ~3x y lo empuja al RTMP destino más rápido que tiempo real →
-    // el servidor RTMP corta al publisher a los ~30s ("Conversion failed").
-    // Validado 2026-10-10 contra rtmp://fluestabiliz.giize.com: sin -re muere
-    // a 34s (speed 3.3x); con -re 50s estables a 1.00x.
+    // Disney 8 Telecable sigue esta misma regla HLS; TDMax y Oficial usan -re.
     const isRtmpOutput = !isHlsOutput;
     const usesReFlag = (isRtmpOutput && !isSrtIngest && !isTigoHdmiProcess) || (!isTelecableSource && (
       RE_FLAG_PROCESSES.has(String(process_id)) ||
@@ -4675,7 +4745,6 @@ app.post('/api/emit', async (req, res) => {
     //   • SRT / RTMP / passthrough / Tigo → 30fps forzado (flujo propio).
     const isStandardProfile = !outputProfile.forceCfr && NATURAL_CADENCE_PROFILES.has(outputProfile.key);
     const isNaturalCadence = isStandardProfile
-      && !isDisney8RtmpCompatibility
       && !isPassthroughBlock
       && !isSrtIngest
       && !isRtmpInputSource
@@ -4716,7 +4785,8 @@ app.post('/api/emit', async (req, res) => {
     // Saneo de timestamps para evitar audio repetido / saltos hacia atrás
     // y reloads del player por EXT-X-DISCONTINUITY.
     // Canal 6 URL (15) requiere el mismo saneo que los scrapeados, pero con salida 30fps.
-    const isHlsTimestampFix = ['1', '3', '4', '5', '11', '13', '14', '15', '17', '18', '24', '25'].includes(String(process_id));
+    const isHlsTimestampFix = ['1', '3', '4', '5', '11', '13', '14', '15', '17', '18', '24', '25'].includes(String(process_id))
+      || (process_id === '10' && getDisney8SourceMode() === 'tdmax');
     const fflags = isHlsTimestampFix
       ? '+genpts+discardcorrupt+igndts'
       : (isUnivisionLikeSource || isAkamaiSource) ? '+genpts+discardcorrupt' : '+genpts';
@@ -4983,10 +5053,6 @@ app.post('/api/emit', async (req, res) => {
         ffmpegArgs = youtubeEncodingArgs(ffmpegArgs, outputProfile);
         sendLog(process_id, 'success', `YouTube: H.264 ${outputProfile.width}p/30 CFR, CBR ${outputProfile.videoBitrate}, cuadros clave cada 2s, AAC estéreo 128k/44.1kHz. Recepción pendiente de confirmar en YouTube Studio.`);
       }
-      if (isDisney8RtmpCompatibility) {
-        ffmpegArgs = disney8EncodingArgs(ffmpegArgs, outputProfile, outputFps);
-        sendLog(process_id, 'info', `🛡️ Disney 8 RTMP: CFR ${outputFps}fps, GOP entero de 2s, sin B-frames, píxel cuadrado y tiempos de salida normalizados; conserva ${outputProfile.videoBitrate}. La aceptación sostenida del receptor no está confirmada.`);
-      }
       ffmpegArgs.push(
         '-f', 'flv',
         '-flvflags', 'no_duration_filesize',
@@ -5068,12 +5134,6 @@ app.post('/api/emit', async (req, res) => {
     sendLog(process_id, 'info', `Comando ejecutado: ${commandStr.substring(0, 120)}...`);
 
     // Si no es modo HDMI, spawneamos aquí. En modo HDMI ya quedó spawneado arriba.
-    const jitterSplit = !ffmpegProcess && isDisney8RtmpCompatibility && spawnCmd === 'ffmpeg'
-      ? splitJitterBufferArgs(spawnArgs) : null;
-    if (jitterSplit) {
-      ffmpegProcess = startJitterBufferedEncoder(jitterSplit, { onLog: (level, msg) => sendLog(process_id, level, msg) });
-      sendLog(process_id, 'info', '🧰 Disney 8 RTMP: lector HLS separado con colchón en memoria; el codificador mantiene -re y envía a ritmo constante aunque un segmento tarde en descargar.');
-    }
     if (!ffmpegProcess) {
       ffmpegProcess = spawn(spawnCmd, spawnArgs);
     }
@@ -5481,7 +5541,7 @@ app.post('/api/emit', async (req, res) => {
     // reiniciaba entre fallos y el corte tardaba ~50s en detectarse (04-nov 03:04 CR).
     const FOX_URL_404_WINDOW_MS = 12_000;
     const FOX_URL_404_THRESHOLD = 2;
-    const TDMAX_FAST_404_PROCESSES = new Set(['11', '13', '14', '24', '25']);
+    const TDMAX_FAST_404_PROCESSES = new Set(['10', '11', '13', '14', '24', '25']);
     const isFoxUrlScrapedStream = TDMAX_FAST_404_PROCESSES.has(String(process_id));
 
 
@@ -5604,8 +5664,8 @@ app.post('/api/emit', async (req, res) => {
                 try { failureTimestamps.delete(pid); } catch (_) {}
                 if (isTelecableMode(pid)) {
                   enqueueRecovery(pid, () => autoRecoverChannel(pid, null, `TELECABLE ${pid}`));
-                } else if (CHANNEL_MAP[pid]) {
-                  const { channelId, channelName } = CHANNEL_MAP[pid];
+                } else if (getRecoveryChannelConfig(pid)) {
+                  const { channelId, channelName } = getRecoveryChannelConfig(pid);
                   enqueueRecovery(pid, () => autoRecoverChannel(pid, channelId, channelName));
                 }
               } catch (e) {
@@ -5652,7 +5712,7 @@ app.post('/api/emit', async (req, res) => {
         if (
           segFailState.count >= SEG_FAIL_STALL_THRESHOLD &&
           !segFailState.restartTriggered &&
-          (CHANNEL_MAP[process_id] || process_id === '17' || process_id === '15')
+          (getRecoveryChannelConfig(process_id) || process_id === '17' || process_id === '15')
         ) {
           const lastFrame = lastFrameTime.get(process_id) || 0;
           const frameStalledMs = now - lastFrame;
@@ -6122,8 +6182,8 @@ app.post('/api/emit', async (req, res) => {
               sendLog(process_id, 'warn', '🔁 CIRCUIT BREAKER liberado (Encendido siempre): reintentando recovery...');
               if (isTelecableMode(process_id)) {
                 await autoRecoverChannel(String(process_id), null, `TELECABLE ${process_id}`);
-              } else if (CHANNEL_MAP[String(process_id)]) {
-                const { channelId, channelName } = CHANNEL_MAP[String(process_id)];
+              } else if (getRecoveryChannelConfig(String(process_id))) {
+                const { channelId, channelName } = getRecoveryChannelConfig(String(process_id));
                 await autoRecoverChannel(String(process_id), channelId, channelName);
               } else if (cbRow.m3u8) {
                 await fetch(`http://localhost:${PORT}/api/emit`, {
@@ -6146,11 +6206,11 @@ app.post('/api/emit', async (req, res) => {
         // MEJORA #2: Retry con misma URL antes de recovery completo
         // Para canales scrapeados (1-6, 8, 9), intentar primero con la misma URL
         // ya que muchas caídas son micro-cortes del CDN donde la URL sigue válida
-        const shouldRetryFirst = !!CHANNEL_MAP[process_id] && !QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id));
+        const shouldRetryFirst = !!getRecoveryChannelConfig(process_id) && !QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id));
         const lastQuickRetryAt = quickRetryState.get(process_id) || 0;
         const quickRetryRecentlyFailed = lastQuickRetryAt > 0 && (Date.now() - lastQuickRetryAt) < 30000;
 
-        if (CHANNEL_MAP[process_id] && QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id))) {
+        if (getRecoveryChannelConfig(process_id) && QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id))) {
           sendLog(process_id, 'info', '🔁 RETRY RÁPIDO omitido: URL con token corto, se hará scraping fresco directo');
         }
 
@@ -6209,7 +6269,7 @@ app.post('/api/emit', async (req, res) => {
               if (retrySourceUrl && retryTargetRtmp) {
                 // Para procesos con proxy (Tigo): re-scrapear URL vía Pi5 antes de reintentar,
                 // porque el token wmsAuthSign expira en 60s y la URL vieja ya está muerta.
-                if (PROXY_PROCESSES.has(String(process_id)) && CHANNEL_MAP[String(process_id)]) {
+                if (PROXY_PROCESSES.has(String(process_id)) && getRecoveryChannelConfig(String(process_id))) {
                   // En modo HDMI (Tigo), la URL es siempre srt://pi5-hdmi:9000 y el Pi5
                   // empuja el stream 24/7. NO debemos re-scrapear ni reemplazar la URL,
                   // porque eso volvería al flujo legacy de scraping con tokens y rompería
@@ -6218,7 +6278,7 @@ app.post('/api/emit', async (req, res) => {
                   if (isTigoHdmi) {
                     sendLog(process_id, 'info', '📡 RETRY HDMI: manteniendo srt://pi5-hdmi:9000 (sin re-scrape)');
                   } else {
-                    const { channelId, channelName } = CHANNEL_MAP[String(process_id)];
+                    const { channelId, channelName } = getRecoveryChannelConfig(String(process_id));
                     sendLog(process_id, 'info', `🔄 RETRY: refrescando URL via Pi5 (token expirado)...`);
                     const fresh = await scrapeStreamUrlLocal(channelId, channelName, { useProxy: true, account: accountForProcess(process_id), processId: String(process_id) });
                     if (fresh.url) {
@@ -6272,8 +6332,8 @@ app.post('/api/emit', async (req, res) => {
                 } else {
                   const errText = await emitResp.text().catch(() => '');
                   sendLog(process_id, 'warn', `⚠️ RETRY RÁPIDO falló (${emitResp.status}${errText ? `: ${errText.substring(0, 120)}` : ''}), iniciando recovery completo...`);
-                  if (CHANNEL_MAP[process_id]) {
-                    const { channelId, channelName } = CHANNEL_MAP[process_id];
+                  if (getRecoveryChannelConfig(process_id)) {
+                    const { channelId, channelName } = getRecoveryChannelConfig(process_id);
                     if (String(process_id) === '13' && getTeleticaSourceMode('13') === 'official') {
                       setTeleticaSourceMode('13', 'scraping');
                       sendLog('13', 'warn', '⚠️ Fuente OFICIAL Teletica falló en RETRY — cambiando AUTOMÁTICAMENTE a modo SCRAPING');
@@ -6283,8 +6343,8 @@ app.post('/api/emit', async (req, res) => {
                 }
               } else {
                 sendLog(process_id, 'warn', `⚠️ RETRY: No hay URL/RTMP guardados ni en base ni en memoria, saltando a recovery completo`);
-                if (CHANNEL_MAP[process_id]) {
-                  const { channelId, channelName } = CHANNEL_MAP[process_id];
+                if (getRecoveryChannelConfig(process_id)) {
+                  const { channelId, channelName } = getRecoveryChannelConfig(process_id);
                   if (String(process_id) === '13' && getTeleticaSourceMode('13') === 'official') {
                     setTeleticaSourceMode('13', 'scraping');
                     sendLog('13', 'warn', '⚠️ Fuente OFICIAL Teletica falló (sin URL guardada) — cambiando AUTOMÁTICAMENTE a modo SCRAPING');
@@ -6294,8 +6354,8 @@ app.post('/api/emit', async (req, res) => {
               }
             } catch (retryErr) {
               sendLog(process_id, 'error', `❌ RETRY error: ${retryErr.message}, iniciando recovery completo...`);
-              if (CHANNEL_MAP[process_id]) {
-                const { channelId, channelName } = CHANNEL_MAP[process_id];
+              if (getRecoveryChannelConfig(process_id)) {
+                const { channelId, channelName } = getRecoveryChannelConfig(process_id);
                 if (String(process_id) === '13' && getTeleticaSourceMode('13') === 'official') {
                   setTeleticaSourceMode('13', 'scraping');
                   sendLog('13', 'warn', '⚠️ Fuente OFICIAL Teletica falló en RETRY (excepción) — cambiando AUTOMÁTICAMENTE a modo SCRAPING');
@@ -6304,9 +6364,9 @@ app.post('/api/emit', async (req, res) => {
               }
             }
           }, retryDelayMs);
-        } else if (CHANNEL_MAP[process_id]) {
+        } else if (getRecoveryChannelConfig(process_id)) {
           // Recovery completo directo (proceso corrió <10s = URL probablemente inválida)
-          const { channelId, channelName } = CHANNEL_MAP[process_id];
+          const { channelId, channelName } = getRecoveryChannelConfig(process_id);
           if (runtime <= 10000) {
             sendLog(process_id, 'warn', `🔄 ${channelName} caído rápido (${Math.floor(runtime/1000)}s) - URL inválida, recovery completo directo...`);
           } else {
@@ -6382,6 +6442,13 @@ app.post('/api/emit', async (req, res) => {
             } catch (e) {
               sendLog('26', 'error', `❌ Recovery FOX+ ALTERNO falló: ${e.message}`);
             }
+          });
+        } else if (String(process_id) === '10' && isTelecableMode(process_id)) {
+          sendLog('10', 'warn', '🔄 Disney 8 Telecable caído: resolviendo una URL firmada fresca...');
+          enqueueRecovery('10', async () => {
+            await sleep(500);
+            if (manualStopProcesses.has('10') || manualStopProcesses.has(10)) return;
+            await autoRecoverChannel('10', null, 'Disney 8 · Telecable');
           });
         } else if (MANUAL_URL_PROCESSES.has(String(process_id)) || AUTO_INGEST_PROCESSES.has(String(process_id))) {
           // Procesos manuales (Disney 7, Disney 8, Canal 6): reutilizar la misma URL M3U8 guardada en DB
@@ -6525,9 +6592,7 @@ app.post('/api/emit', async (req, res) => {
               });
               
               if (emitResp.ok) {
-                sendLog(procId, String(process_id) === '10' ? 'info' : 'success', String(process_id) === '10'
-                  ? `🔄 AUTO-RECOVERY ${procLabel}: relanzamiento solicitado; esperando frames. Esto no confirma recepción RTMP sostenida.`
-                  : `✅ AUTO-RECOVERY ${procLabel} completado: Emisión reiniciada${finalUrl !== sourceUrl ? ' (con URL respaldo)' : ''}`);
+                sendLog(procId, 'success', `✅ AUTO-RECOVERY ${procLabel} completado: Emisión HLS reiniciada${finalUrl !== sourceUrl ? ' (con URL respaldo)' : ''}`);
                 if (supabase) {
                   const { error: rpcErr } = await supabase.rpc('increment_recovery_count', { process_id: procId });
                   if (rpcErr) {
@@ -7275,8 +7340,16 @@ app.post('/api/emit/restart', async (req, res) => {
     //     FFmpeg (no recibe primer frame). Forzar scraping fresco vía
     //     autoRecoverChannel para obtener token nuevo.
     const isTeleticaOfficialMode = process_id === '13' && (teleticaSourceMode.get(process_id) === 'official');
-    if (CHANNEL_MAP[process_id] && !isTeleticaOfficialMode) {
-      const { channelId, channelName } = CHANNEL_MAP[process_id];
+    if (process_id === '10' && isTelecableMode(process_id)) {
+      autoRecoveryInProgress.delete(process_id);
+      recoveryAttempts.set(process_id, 0);
+      autoRecoverChannel('10', null, 'Disney 8 · Telecable').catch(error => {
+        sendLog('10', 'error', `❌ Reinicio Telecable falló: ${error.message}`);
+      });
+      return res.json({ success: true, message: 'Reinicio Disney 8 Telecable en curso' });
+    }
+    if (getRecoveryChannelConfig(process_id) && !isTeleticaOfficialMode) {
+      const { channelId, channelName } = getRecoveryChannelConfig(process_id);
       sendLog(process_id, 'info', `🔄 Reinicio: forzando scraping fresco (token TDMax expira en 60s)`);
       autoRecoveryInProgress.delete(process_id);
       recoveryAttempts.set(process_id, 0);
@@ -7477,9 +7550,12 @@ const telecableSourceModePayload = (pid) => {
   // (perfil Disney 7). Exponemos la variante como `mode` para que el toggle
   // de FOX+ (24) refleje bien el estado en curso.
   const reportedMode = baseMode === 'telecable' && profile === 'disney7' ? 'telecable_vlc' : baseMode;
+  const mode = pid === '10' ? getDisney8SourceMode() : reportedMode;
+  const tdmaxChannel = pid === '10' ? getDisney8TdmaxChannel(disney8TdmaxChannelId) : null;
   return {
-    mode: reportedMode,
+    mode,
     profile,
+    tdmax: tdmaxChannel ? { channel_id: tdmaxChannel.id, channel_name: tdmaxChannel.name } : null,
     telecable: st
       ? {
           content_id: st.contentId,
@@ -7503,6 +7579,14 @@ app.post('/api/telecable/:pid/source-mode', (req, res) => {
   const pid = String(req.params.pid);
   if (!TELECABLE_PROCESSES.has(pid)) return res.status(404).json({ error: `pid ${pid} no soporta Telecable` });
   const requested = req.body?.mode;
+  if (pid === '10' && ['official', 'tdmax', 'telecable', 'scraping'].includes(requested)) {
+    try {
+      setDisney8Source(requested, req.body?.tdmax_channel_id || disney8TdmaxChannelId);
+      return res.json({ ok: true, ...telecableSourceModePayload(pid) });
+    } catch (error) {
+      return res.status(400).json({ error: error.message });
+    }
+  }
   if (requested !== 'telecable' && requested !== 'scraping' && requested !== 'telecable_vlc') {
     return res.status(400).json({ error: 'Modo inválido (telecable|telecable_vlc|scraping)' });
   }
@@ -8682,9 +8766,11 @@ setInterval(async () => {
         
         sendLog(pid, 'info', `☀️ Descanso nocturno terminado: Encendiendo ${CHANNEL_CONFIGS_SERVER[pid] || `Proceso ${pid}`}...`);
         
-        // TDMax channels need a fresh URL via scraping
-        if (CHANNEL_MAP[pid]) {
-          const { channelId, channelName } = CHANNEL_MAP[pid];
+        // Disney 8 Telecable/TDMax necesita una URL fresca al encender.
+        if (pid === '10' && isTelecableMode(pid)) {
+          await autoRecoverChannel(pid, null, 'Disney 8 · Telecable');
+        } else if (getRecoveryChannelConfig(pid)) {
+          const { channelId, channelName } = getRecoveryChannelConfig(pid);
           sendLog(pid, 'info', `🔄 ${channelName}: Obteniendo URL fresca para arranque matutino...`);
           await autoRecoverChannel(pid, channelId, channelName);
         } else if (MANUAL_URL_PROCESSES.has(pid)) {
@@ -8954,6 +9040,28 @@ server.listen(PORT, () => {
       }
     })();
 
+    // Disney 8: restaurar modo y canal TDMax antes del always-on.
+    (async () => {
+      try {
+        const { data: row } = await supabase
+          .from('emission_processes')
+          .select('source_mode, tdmax_channel_id')
+          .eq('id', 10)
+          .maybeSingle();
+        const selected = getDisney8TdmaxChannel(row?.tdmax_channel_id);
+        if (selected) disney8TdmaxChannelId = selected.id;
+        const mode = normalizeDisney8SourceMode(row?.source_mode);
+        disney8NonTelecableMode.set('10', mode === 'tdmax' ? 'tdmax' : 'official');
+        if (mode !== 'telecable') {
+          telecableSourceMode.set('10', 'scraping');
+          setTelecableProfile('10', 'default');
+        }
+        sendLog('10', 'info', `🎛️ Disney 8 restaurado: ${getDisney8SourceMode().toUpperCase()}${mode === 'tdmax' ? ` · ${selected?.name || 'FUTV'}` : ''}`);
+      } catch (err) {
+        console.error('Error cargando fuente Disney 8 desde DB:', err.message);
+      }
+    })();
+
     // ====== RECUPERACIÓN AL ARRANCAR: levantar canales con always_on=true ======
     // Espera 8s para que el servidor esté completamente listo y luego relanza
     // todas las emisiones marcadas como "Encendido siempre".
@@ -9017,9 +9125,12 @@ server.listen(PORT, () => {
                   is_recovery: true,
                 }),
               });
-            } else if (CHANNEL_MAP[pid]) {
+            } else if (pid === '10' && isTelecableMode(pid)) {
+              sendLog(pid, 'info', '🔁 Always-on: relanzando Disney 8 con Telecable...');
+              await autoRecoverChannel(pid, null, 'Disney 8 · Telecable');
+            } else if (getRecoveryChannelConfig(pid)) {
               // Canales scrapeados: obtener URL fresca
-              const { channelId, channelName } = CHANNEL_MAP[pid];
+              const { channelId, channelName } = getRecoveryChannelConfig(pid);
               sendLog(pid, 'info', `🔁 Always-on: relanzando ${channelName} con scraping fresco...`);
               await autoRecoverChannel(pid, channelId, channelName);
             } else if (pid === '17') {
@@ -9143,8 +9254,10 @@ server.listen(PORT, () => {
             manualStopProcesses.delete(pid);
             manualStopProcesses.delete(Number(pid));
 
-            if (CHANNEL_MAP[pid]) {
-              const { channelId, channelName } = CHANNEL_MAP[pid];
+            if (pid === '10' && isTelecableMode(pid)) {
+              await autoRecoverChannel(pid, null, 'Disney 8 · Telecable');
+            } else if (getRecoveryChannelConfig(pid)) {
+              const { channelId, channelName } = getRecoveryChannelConfig(pid);
               // TELETICA URL (13) en modo OFICIAL: NO scrapear, relanzar con Bradmax.
               if (pid === '13' && getTeleticaSourceMode('13') === 'official') {
                 sendLog('13', 'info', `🔄 Refresh 3:00 CR: Teletica en modo OFICIAL, relanzando con Bradmax CDN (sin scraping)...`);
@@ -9257,7 +9370,7 @@ server.listen(PORT, () => {
   //     autoRecoverChannel se rindió (sin fallback URL), aquí lo re-disparamos
   //     con scrape fresco para no quedar muerto hasta intervención manual.
   //   • ID 26 (FOX+ ALTERNO): mismo patrón usando player_url persistida.
-  const ALWAYS_ON_WATCHDOG_IDS = ['15', '21', '22', '23', '24', '25', '26'];
+  const ALWAYS_ON_WATCHDOG_IDS = ['10', '15', '21', '22', '23', '24', '25', '26'];
 
   const tryRelaunchAlwaysOnChannel = async (PID) => {
     if (!supabase) return;
@@ -9304,7 +9417,11 @@ server.listen(PORT, () => {
         process_id: PID,
         is_recovery: true,
       };
-    } else if (CHANNEL_MAP[PID]) {
+    } else if (String(PID) === '10' && isTelecableMode(PID)) {
+      sendLog(PID, 'warn', '🔁 Watchdog always-on: Disney 8 Telecable caído; resolviendo URL fresca...');
+      enqueueRecovery(String(PID), () => autoRecoverChannel(String(PID), null, 'Disney 8 · Telecable'));
+      return;
+    } else if (getRecoveryChannelConfig(PID)) {
       // TELETICA URL (13) en modo OFICIAL: no scrapear, usar Bradmax.
       if (String(PID) === '13' && getTeleticaSourceMode('13') === 'official') {
         label = 'TELETICA URL (oficial)';
@@ -9318,7 +9435,7 @@ server.listen(PORT, () => {
       // Canales scrapeados (24/25 — y futuros): re-disparar scrape fresco vía
       // autoRecoverChannel. NO usar /api/emit con la URL vieja porque el
       // wmsAuthSign ya está expirado (es lo que rompió el ciclo original).
-      const { channelId, channelName } = CHANNEL_MAP[PID];
+      const { channelId, channelName } = getRecoveryChannelConfig(PID);
       sendLog(PID, 'warn', `🔁 Watchdog always-on: ${channelName} caído con switch activo. Re-scrapeando URL fresca...`);
       try { failureTimestamps.delete(PID); } catch (_) {}
       recoveryAttempts.set(String(PID), 0);

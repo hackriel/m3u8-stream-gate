@@ -1,6 +1,6 @@
 # Roadmap
 
-- [ ] Disney 8 (ID 10): reemplazar destino RTMP manual por HLS fijo `/live/Disney8/playlist.m3u8`; conservar Oficial/Telecable y añadir dropdown TDMax FUTV/TDmas 1/Teletica con persistencia, recuperación y pruebas.
+- [x] Disney 8 (ID 10): HLS fijo `/live/Disney8/playlist.m3u8`; Oficial/Telecable/TDMax FUTV/TDmas 1/Teletica con persistencia y recuperación. 59 pruebas y flujo visual simulado aprobados; emisión real pendiente de actualizar VPS.
 
 - [x] Analizar incidente TDMax TDMAS 1 del 11 de noviembre (05:01:16 CR, nuevo fallo 05:01:42): corregir supervisión tras SIGTERM, exigir frame positivo, conservar probing 3s/2MB y evitar bloqueo por flags optimistas en always-on; 17 pruebas aprobadas, incluido cierre de proceso real. Estabilidad VPS pendiente de despliegue; el registro termina en el segundo fallo.
 
@@ -16,12 +16,11 @@
 
 - [x] Contrastar Disney 8 con los requisitos oficiales de YouTube y corregir incompatibilidades de envío RTMP/RTMPS.
 - [x] Validar argumentos y salida audiovisual de YouTube: 10 pruebas, tres muestras FLV decodificables y acceso al campo Disney 8.
-- [ ] Confirmar recepción y estabilidad prolongada en YouTube: requiere desplegar VPS y una emisión de prueba autorizada con clave introducida en el panel.
 
 - [x] Actualizar Vida del canal: perfiles vigentes, conclusiones prudentes y recomendaciones de Laboratorio.
 - [x] Ocultar FOX+ Alterno sin alterar emisiones existentes.
 - [x] Diagnosticar logs Disney 8, corregir reconexión EOF Telecable y comprobar DNS/TCP del destino RTMP.
-- [ ] Verificar Disney 8 sostenido con M3U real y Telecable: requiere despliegue VPS y fuente real; no publicar una prueba encima del destino del cliente.
+- [ ] Verificar Disney 8 HLS sostenido con las 3 fuentes reales: requiere actualizar VPS y una emisión autorizada; no se probó sobre el destino del cliente.
 - [x] Validar 18 pruebas y pantalla con recomendaciones de ejemplo; autonomía desactivada por defecto.
 
 - [x] Corregir consulta de métricas de Canal 13, Canal 8 y Canal 2; verificación real tras despliegue pendiente.
@@ -41,5 +40,4 @@
 - [x] Incluir dos salidas deportivas experimentales y comparar las cuatro sobre la misma muestra local de prueba antes del despliegue.
 - [x] Añadir y validar con muestra local prueba no HD de 1000 kbps sin reintroducir los perfiles SD/Intermedio retirados en producción.
 - [x] Disney 8 RTMP: colchón de entrada HLS para que descargas lentas no pausen la salida (prueba local: pausa 4.5s → <2s).
-- [ ] Verificar Disney 8 con colchón en el VPS durante horas: requiere actualizar el VPS.
 - [ ] Telemetría panel: Q promedio/p95 15min, colores Q, resolución real en tarjeta, bitrate promedio 15min con aviso >1600k (pendiente confirmación)

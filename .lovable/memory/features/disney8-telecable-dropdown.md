@@ -1,15 +1,12 @@
 ---
-name: Disney 8 (ID 10) — sub-tabs Oficial m3u pegado / Telecable dropdown
-description: pid 10 replica el modo Telecable de Disney 7 pero emite al RTMP destino manual pegado por el usuario.
+name: Disney 8 (ID 10) — tres fuentes con salida HLS Disney8
+description: pid 10 usa Oficial M3U, Telecable dropdown o TDMax FUTV/TDmas 1/Teletica; ya no tiene destino RTMP manual.
 type: feature
 ---
-- pid '10' agregado a TELECABLE_PROCESSES (server.js), SIN matcher fijo: contentId
-  dinámico vía `telecable_content_id` en `/api/emit` y `/api/telecable/10/refresh`.
-- pid 10 NO está en HLS_OUTPUT_PROCESSES → la salida sigue siendo el RTMP manual.
-- UI (`EmisorM3U8Panel.tsx`): sub-tabs "🏛️ Oficial m3u pegado" (flujo M3U pegado
-  histórico) y "📡 Telecable dropdown" (lista de canales Telecable). Estado en
-  `disney8Mode` / `disney8ContentId` (localStorage `disney8_10_*`), mapeado a
-  telecableModes[10] ('telecable' | 'scraping'). Sin back-sync desde el poll.
-- Recovery: pid 10 está en MANUAL_URL_PROCESSES; en modo Telecable /api/emit
-  re-resuelve la URL firmada igual que pid 0.
-- Aparece en /uptime y en el tab UPTIME (id 10 = "Disney 8", color ámbar en Telecable).
+- Todas las fuentes publican en `http://216.152.154.29:3001/live/Disney8/playlist.m3u8`; pid 10 está en HLS_OUTPUT_PROCESSES y HLS_SLUG_MAP.
+- Oficial conserva el M3U pegado con headers. Telecable acepta `telecable_content_id` dinámico en `/api/emit` y `/api/telecable/10/refresh`.
+- TDMax tiene dropdown propio limitado a FUTV (`641cba02e4b068d89b2344e3`), TDmas 1 (`66608d188f0839b8a740cfe9`) y Teletica (`617c2f66e4b045a692106126`). FUTV es el default.
+- `source_mode='tdmax'` y `tdmax_channel_id` se persisten en emission_processes. `/api/telecable/10/source-mode` reporta y actualiza official/telecable/tdmax para sincronizar dispositivos.
+- Emitir en TDMax resuelve una URL fresca en el VPS aunque el campo esté vacío. Recovery y always-on re-scrapean el canal persistido; quick retry con URL vieja está desactivado para pid 10.
+- Al detener o cambiar de fuente/canal se limpia la URL temporal; la selección TDMax se conserva.
+- No reintroducir el campo RTMP/YouTube ni los overrides RTMP/jitter-buffer antiguos en Disney 8.

@@ -54,6 +54,13 @@ const CANAL13_DEFAULT_CONTENT_ID = 'SINART13';
 // Debe coincidir con PI_ACCOUNT_PROCESSES en server.js.
 const PI_ACCOUNT_PROCESSES = new Set<number>([4, 10, 11, 14, 15, 17, 24, 25, 26]);
 
+const DISNEY8_DEFAULT_TDMAX_CHANNEL_ID = '641cba02e4b068d89b2344e3';
+const DISNEY8_TDMAX_CHANNELS = [
+  { id: DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, name: 'FUTV' },
+  { id: '66608d188f0839b8a740cfe9', name: 'TDmas 1' },
+  { id: '617c2f66e4b045a692106126', name: 'Teletica' },
+] as const;
+
 // Scraping con fallback: intenta /api/local-scrape (VPS, token con IP correcta).
 // Si no responde JSON (preview de Lovable, dev, o VPS caído), cae a la
 // edge function `scrape-channel` directamente.
@@ -100,6 +107,7 @@ async function scrapeChannelWithFallback(
   return data as { success: boolean; url?: string; error?: string };
 }
 const PUBLIC_HLS_BASE_URL = `http://${getVpsHost()}:3001`;
+const DISNEY8_PUBLIC_HLS_URL = 'http://216.152.154.29:3001/live/Disney8/playlist.m3u8';
 const TIGO_OBS_INGEST_URL = `srt://${getVpsHost()}:9000?streamid=tigo&latency=2000000`;
 const DISNEY7_OBS_INGEST_URL = `srt://${getVpsHost()}:9001?streamid=disney7&latency=2000000`;
 const FUTV_SRT_OBS_INGEST_URL = `srt://${getVpsHost()}:9002?streamid=futv&latency=2000000`;
@@ -152,7 +160,7 @@ const HLS_PASSTHROUGH_DEFAULT_INDEXES = new Set<number>([27, 28]);
 const PASSTHROUGH_ALLOWED_INDEXES = new Set<number>([
   ...Array.from(SRT_INGEST_INDEXES),
   ...Array.from(HLS_PASSTHROUGH_DEFAULT_INDEXES),
-  0, 11, 13, 14, 15, 24, 25, 29,
+  0, DISNEY8_INDEX, 11, 13, 14, 15, 24, 25, 29,
 ]);
 const getDefaultOutputProfile = (processIndex: number): OutputProfile =>
   (SRT_INGEST_INDEXES.has(processIndex) || HLS_PASSTHROUGH_DEFAULT_INDEXES.has(processIndex))
@@ -170,15 +178,15 @@ const getDefaultOutputProfile = (processIndex: number): OutputProfile =>
 const HIDDEN_PROCESSES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 19, FOXMAS_ALTERNO_INDEX]);
 // Procesos que emiten HLS local (sin RTMP)
 // ID 0 (Disney 7) ahora emite HLS al slug 'Disney7' (igual que RANDOM Disney 7).
-// Disney 8 (ID 10) NO está aquí: usa RTMP destino manual pegado por el usuario.
-const HLS_OUTPUT_PROCESSES = new Set([0, FUTV_URL_INDEX, TIGO_URL_INDEX, TELETICA_URL_INDEX, TDMAS1_URL_INDEX, CANAL6_URL_INDEX, DISNEY7_URL_INDEX, FUTV_ALTERNO_INDEX, FUTV_SRT_INDEX, RANDOM_DISNEY7_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX, FOXMAS_URL_INDEX, FOX_URL_INDEX, FOXMAS_ALTERNO_INDEX, CANAL8_URL_INDEX, CANAL2_URL_INDEX, CANAL13_INDEX]);
+// Disney 8 (ID 10) emite a su URL HLS fija /live/Disney8/playlist.m3u8.
+const HLS_OUTPUT_PROCESSES = new Set([0, DISNEY8_INDEX, FUTV_URL_INDEX, TIGO_URL_INDEX, TELETICA_URL_INDEX, TDMAS1_URL_INDEX, CANAL6_URL_INDEX, DISNEY7_URL_INDEX, FUTV_ALTERNO_INDEX, FUTV_SRT_INDEX, RANDOM_DISNEY7_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX, FOXMAS_URL_INDEX, FOX_URL_INDEX, FOXMAS_ALTERNO_INDEX, CANAL8_URL_INDEX, CANAL2_URL_INDEX, CANAL13_INDEX]);
 // Procesos que reciben SRT desde OBS (entrada manual interna)
 const OBS_INGEST_PROCESSES = new Set<number>([TIGO_URL_INDEX, DISNEY7_URL_INDEX, FUTV_SRT_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX]);
 // Procesos eventuales que aceptan URL pegada del usuario y necesitan scraping dinámico
 const PASTE_URL_PROCESSES = new Set<number>([FUTV_ALTERNO_INDEX, FOXMAS_ALTERNO_INDEX]);
 // Procesos que reciben un archivo M3U con headers + URL (passthrough -c copy)
 // Disney 7 (0) → emite a HLS slug 'Disney7'.
-// Disney 8 (10) → emite a RTMP destino manual pegado por el usuario.
+// Disney 8 (10) → emite a HLS slug 'Disney8' desde cualquiera de sus 3 fuentes.
 // RANDOM Disney 7 (19) → legacy, oculto pero conservado por compatibilidad.
 const M3U_FILE_PROCESSES = new Set<number>([0, DISNEY8_INDEX, RANDOM_DISNEY7_INDEX]);
 // Procesos que comparten la salida HLS /live/Disney7/playlist.m3u8
@@ -845,18 +853,26 @@ export default function EmisorM3U8Panel() {
           const r = await fetch(apiUrl(`/api/telecable/${pid}/source-mode`));
           if (!r.ok) return;
           const j = await r.json();
-          if (j.mode === 'telecable' || j.mode === 'scraping' || j.mode === 'telecable_vlc') {
-            // Siempre sincronizar contra el servidor (incluida la primera lectura):
-            // sin esto, tras un restart del backend el UI mantenía el valor de
-            // localStorage ('scraping' verde por default) aunque el server ya
-            // estuviera corriendo en modo 'telecable'.
-            if (j.mode !== lastSeen[pid]) {
-              lastSeen[pid] = j.mode;
+          const normalizedMode: TelecableMode | null = pid === DISNEY8_INDEX && (j.mode === 'official' || j.mode === 'tdmax')
+            ? 'scraping'
+            : (j.mode === 'telecable' || j.mode === 'scraping' || j.mode === 'telecable_vlc') ? j.mode : null;
+          if (normalizedMode) {
+            // Siempre sincronizar contra el servidor (incluida la primera lectura).
+            if (normalizedMode !== lastSeen[pid]) {
+              lastSeen[pid] = normalizedMode;
               setTelecableModes(prev => {
-                if (prev[pid] === j.mode) return prev;
-                try { localStorage.setItem(`telecable_${pid}_source_mode`, j.mode); } catch {}
-                return { ...prev, [pid]: j.mode };
+                if (prev[pid] === normalizedMode) return prev;
+                try { localStorage.setItem(`telecable_${pid}_source_mode`, normalizedMode); } catch {}
+                return { ...prev, [pid]: normalizedMode };
               });
+            }
+          }
+          if (pid === DISNEY8_INDEX) {
+            if (j.mode === 'telecable' || j.mode === 'telecable_vlc') setDisney8Mode('telecable');
+            else if (j.mode === 'tdmax') setDisney8Mode('tdmax');
+            else if (j.mode === 'official' || j.mode === 'scraping') setDisney8Mode('official');
+            if (DISNEY8_TDMAX_CHANNELS.some(channel => channel.id === j.tdmax?.channel_id)) {
+              setDisney8TdmaxChannelId(j.tdmax.channel_id);
             }
           }
           // El canal elegido vive por navegador; si el servidor está emitiendo
@@ -957,8 +973,7 @@ export default function EmisorM3U8Panel() {
     try { localStorage.setItem('canal13_29_telecable_content_id', canal13ContentId); } catch {}
   }, [canal13ContentId]);
 
-  // ── Disney 8 (pid 10): M3U, Telecable y extracción TDMax manual.
-  //    Réplica de Disney 7 pero la salida es el RTMP manual pegado por el usuario.
+  // ── Disney 8 (pid 10): M3U, Telecable o TDMax; salida HLS Disney8 fija.
   type Disney8Mode = 'official' | 'telecable' | 'tdmax';
   const [disney8Mode, setDisney8Mode] = useState<Disney8Mode>(() => {
     try {
@@ -977,6 +992,22 @@ export default function EmisorM3U8Panel() {
   useEffect(() => {
     try { localStorage.setItem('disney8_10_telecable_content_id', disney8ContentId); } catch {}
   }, [disney8ContentId]);
+  const [disney8TdmaxChannelId, setDisney8TdmaxChannelId] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('disney8_10_tdmax_channel_id');
+      return DISNEY8_TDMAX_CHANNELS.some(channel => channel.id === saved) ? saved! : DISNEY8_DEFAULT_TDMAX_CHANNEL_ID;
+    } catch { return DISNEY8_DEFAULT_TDMAX_CHANNEL_ID; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem('disney8_10_tdmax_channel_id', disney8TdmaxChannelId); } catch {}
+  }, [disney8TdmaxChannelId]);
+  const persistDisney8Source = useCallback((mode: Disney8Mode, channelId = disney8TdmaxChannelId) => {
+    void fetch(apiUrl('/api/telecable/10/source-mode'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode, tdmax_channel_id: channelId }),
+    }).catch(error => console.warn('No se pudo guardar la fuente Disney 8:', error));
+  }, [disney8TdmaxChannelId]);
   // ── Hidratación ÚNICA desde el server (una sola vez al montar).
   // disney7Mode/disney8Mode viven en localStorage y son por-navegador: si emitís
   // desde producción y abrís el panel en otra máquina (o en el preview de
@@ -1003,10 +1034,12 @@ export default function EmisorM3U8Panel() {
         }
         if (r10.ok) {
           const j = await r10.json();
-          if (j.mode === 'telecable' || j.mode === 'telecable_vlc') {
-            setDisney8Mode(prev => prev === 'tdmax' && !processesRef.current[DISNEY8_INDEX]?.isEmitiendo ? prev : 'telecable');
+          if (j.mode === 'telecable' || j.mode === 'telecable_vlc') setDisney8Mode('telecable');
+          else if (j.mode === 'tdmax') setDisney8Mode('tdmax');
+          else if (j.mode === 'official' || j.mode === 'scraping') setDisney8Mode('official');
+          if (DISNEY8_TDMAX_CHANNELS.some(channel => channel.id === j.tdmax?.channel_id)) {
+            setDisney8TdmaxChannelId(j.tdmax.channel_id);
           }
-          else if (j.mode === 'scraping') setDisney8Mode(prev => prev === 'tdmax' ? 'tdmax' : 'official');
         }
       } catch {}
     })();
@@ -1258,7 +1291,10 @@ export default function EmisorM3U8Panel() {
   // Función genérica para obtener URL de un canal automáticamente
   // Usa scraping LOCAL del VPS para que el token se genere con la IP correcta
   const fetchChannelUrl = useCallback(async (processIndex: number) => {
-    const config = CHANNEL_CONFIGS[processIndex === DISNEY8_INDEX ? FUTV_URL_INDEX : processIndex];
+    const selectedDisney8Channel = DISNEY8_TDMAX_CHANNELS.find(channel => channel.id === disney8TdmaxChannelId) || DISNEY8_TDMAX_CHANNELS[0];
+    const config = processIndex === DISNEY8_INDEX
+      ? { ...CHANNEL_CONFIGS[FUTV_URL_INDEX], channelId: selectedDisney8Channel.id, name: selectedDisney8Channel.name }
+      : CHANNEL_CONFIGS[processIndex];
     if (!config.scrapeFn) return;
     
     const channelId = config.channelId;
@@ -1275,7 +1311,7 @@ export default function EmisorM3U8Panel() {
       if (!streamUrl) throw new Error('La respuesta no contiene una URL de señal');
       updateProcess(processIndex, { 
         m3u8: streamUrl,
-        rtmp: processesRef.current[processIndex].rtmp || ''
+        rtmp: processIndex === DISNEY8_INDEX ? 'hls-local' : (processesRef.current[processIndex].rtmp || '')
       });
       toast.success(`✅ URL ${config.name} extraída correctamente`);
     } catch (error: unknown) {
@@ -1285,7 +1321,7 @@ export default function EmisorM3U8Panel() {
     } finally {
       setFetchingChannel(null);
     }
-  }, []);
+  }, [disney8TdmaxChannelId]);
 
   useEffect(() => {
     const canal6Preset = CHANNEL_CONFIGS[CANAL6_URL_INDEX]?.presetUrl;
@@ -1702,8 +1738,9 @@ export default function EmisorM3U8Panel() {
     const isHlsOutput = HLS_OUTPUT_PROCESSES.has(processIndex);
     // Disney 7 (pid 0) en modo Telecable NO usa archivo M3U — usa contentId del dropdown.
     const isDisney7Telecable = processIndex === 0 && (disney7Mode === 'telecable' || disney7Mode === 'telecable_vlc');
-    // Disney 8 (pid 10) en modo Telecable: mismo flujo, pero salida RTMP manual.
+    // Disney 8: Telecable/TDMax resuelven su URL en el VPS; salida HLS fija.
     const isDisney8Telecable = processIndex === DISNEY8_INDEX && disney8Mode === 'telecable';
+    const isDisney8Tdmax = processIndex === DISNEY8_INDEX && disney8Mode === 'tdmax';
     const isCanal13Telecable = processIndex === CANAL13_INDEX;
     const isTelecableDropdown = isDisney7Telecable || isDisney8Telecable || isCanal13Telecable;
     const isM3uFileProcess = M3U_FILE_PROCESSES.has(processIndex) && !isTelecableDropdown
@@ -1822,7 +1859,7 @@ export default function EmisorM3U8Panel() {
 
     // En Disney 7 Telecable y en TELECABLE-only pids (Canal 8/2), el `m3u8`
     // del input puede estar vacío — la URL la resuelve el backend.
-    const requiresM3u8Input = !isTelecableDropdown && !TELECABLE_ONLY_PIDS.has(processIndex);
+    const requiresM3u8Input = !isTelecableDropdown && !isDisney8Tdmax && !TELECABLE_ONLY_PIDS.has(processIndex);
     if ((requiresM3u8Input && !process.m3u8) || (!process.rtmp && !isHlsOutput)) {
       updateProcess(processIndex, {
         emitStatus: "error",
@@ -1861,7 +1898,10 @@ export default function EmisorM3U8Panel() {
                 ...(processIndex === CANAL13_INDEX && canal13ContentId ? { telecable_content_id: canal13ContentId } : {}),
               }
             : processIndex === 0 ? { source_mode: 'scraping' as const }
-            : processIndex === DISNEY8_INDEX ? { source_mode: 'scraping' as const }
+            : processIndex === DISNEY8_INDEX ? {
+                source_mode: disney8Mode,
+                ...(disney8Mode === 'tdmax' ? { tdmax_channel_id: disney8TdmaxChannelId } : {}),
+              }
             : processIndex === TELETICA_URL_INDEX ? { source_mode: teleticaMode }
             : processIndex === CANAL6_URL_INDEX ? { source_mode: canal6Mode }
             : processIndex === FOX_URL_INDEX ? { source_mode: foxMode }
@@ -1949,7 +1989,7 @@ export default function EmisorM3U8Panel() {
       // el backend y muere con la sesión (token firmado). Si la dejamos en el
       // input, al re-emitir con OTRO canal el usuario ve/arrastra la URL vieja.
       // Se limpia siempre al detener: el tab queda listo para elegir otro canal.
-      ...(isTelecableDropdownPid(processIndex) ? { m3u8: "" } : {}),
+      ...(shouldClearResolvedUrlOnStop(processIndex) ? { m3u8: "" } : {}),
     });
     
     await supabase
@@ -1973,6 +2013,11 @@ export default function EmisorM3U8Panel() {
     if (processIndex === DISNEY8_INDEX) return disney8Mode === 'telecable';
     if (processIndex === CANAL13_INDEX) return true;
     return false;
+  }
+
+  function shouldClearResolvedUrlOnStop(processIndex: number) {
+    return isTelecableDropdownPid(processIndex)
+      || (processIndex === DISNEY8_INDEX && disney8Mode === 'tdmax');
   }
 
   /** Limpia URL resuelta + mensajes de error para que no queden datos viejos. */
@@ -2013,8 +2058,11 @@ export default function EmisorM3U8Panel() {
     const current = processIndex === DISNEY8_INDEX ? disney8Mode : disney7Mode;
     if (current === next) return;
     clearTelecableResolved(processIndex);
-    if (processIndex === DISNEY8_INDEX) setDisney8Mode(next === 'tdmax' ? 'tdmax' : next === 'official' ? 'official' : 'telecable');
-    else if (next !== 'tdmax') setDisney7Mode(next);
+    if (processIndex === DISNEY8_INDEX) {
+      const selected = next === 'tdmax' ? 'tdmax' : next === 'official' ? 'official' : 'telecable';
+      setDisney8Mode(selected);
+      persistDisney8Source(selected);
+    } else if (next !== 'tdmax') setDisney7Mode(next);
   }
 
 
@@ -2376,7 +2424,7 @@ export default function EmisorM3U8Panel() {
                         variant={disney8Mode === 'telecable' ? 'default' : 'outline'}
                         aria-pressed={disney8Mode === 'telecable'}
                         className="flex-1 h-auto min-h-10 whitespace-normal"
-                        title="Elegí cualquier canal de la playlist Telecable y emitilo al RTMP que pegues abajo"
+                        title="Elegí cualquier canal de la playlist Telecable y emitilo en la URL HLS Disney 8"
                       >
                         📡 Telecable dropdown
                       </Button>
@@ -2391,11 +2439,13 @@ export default function EmisorM3U8Panel() {
                         TDMax
                       </Button>
                     </div>
-                    {disney8Mode !== 'tdmax' && <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
+                    <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
                       {disney8Mode === 'telecable'
-                        ? 'Elegí un canal de la lista Telecable. El VPS resuelve la URL firmada y emite al RTMP destino que pegues abajo.'
-                        : 'Pegá el archivo M3U con headers (flujo de siempre). La salida es el RTMP destino que pegues abajo.'}
-                    </p>}
+                        ? 'Elegí un canal Telecable. El VPS resuelve la URL y publica en /live/Disney8/playlist.m3u8.'
+                        : disney8Mode === 'tdmax'
+                          ? 'Elegí FUTV, TDmas 1 o Teletica. Al emitir, el VPS obtiene una URL TDMax fresca y publica en la misma salida Disney8.'
+                          : 'Pegá el archivo M3U con headers. La señal saldrá por /live/Disney8/playlist.m3u8.'}
+                    </p>
                   </div>
                 )}
                 {isTelecableDropdownActive && (
@@ -2471,7 +2521,7 @@ export default function EmisorM3U8Panel() {
                     : isTelecableOnlyTab
                       ? 'URL HLS Telecable resuelta'
                       : isDisney8TdmaxActive
-                    ? 'URL FUTV · TDMax'
+                    ? 'URL TDMax resuelta'
                       : M3U_FILE_PROCESSES.has(processIndex)
                     ? 'Archivo M3U (con headers)'
                     : OBS_INGEST_PROCESSES.has(processIndex)
@@ -2481,23 +2531,45 @@ export default function EmisorM3U8Panel() {
                       : 'URL M3U8 (fuente)'}
                 </label>
                 {isDisney8TdmaxActive && (
-                  <div className="flex flex-wrap gap-2 mb-3">
-                    <input
-                      type="url"
-                      aria-label="URL FUTV extraída"
-                      value={process.m3u8 || ''}
-                      readOnly
-                      placeholder="URL M3U8 extraída de FUTV"
-                      className="min-w-0 flex-1 basis-64 bg-card border border-border rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
-                    />
-                    <Button
-                      type="button"
-                      onClick={() => fetchChannelUrl(processIndex)}
-                      disabled={fetchingChannel !== null || process.isEmitiendo || process.emitStatus === 'starting' || process.emitStatus === 'stopping'}
+                  <div className="mb-3 p-3 rounded-xl bg-card/50 border border-border space-y-3">
+                    <label className="block text-xs text-muted-foreground uppercase tracking-wide font-semibold" htmlFor="disney8-tdmax-channel">
+                      Canal TDMax
+                    </label>
+                    <select
+                      id="disney8-tdmax-channel"
+                      aria-label="Canal TDMax para Disney 8"
+                      value={disney8TdmaxChannelId}
+                      onChange={(e) => {
+                        const channelId = e.target.value;
+                        setDisney8TdmaxChannelId(channelId);
+                        clearTelecableResolved(processIndex);
+                        persistDisney8Source('tdmax', channelId);
+                      }}
+                      disabled={process.isEmitiendo || process.emitStatus === 'starting' || process.emitStatus === 'stopping' || fetchingChannel === processIndex}
+                      className="w-full bg-background border border-border rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
                     >
-                      {fetchingChannel === processIndex ? 'Extrayendo…' : process.m3u8 ? 'Actualizar URL FUTV' : 'Obtener URL FUTV'}
-                    </Button>
-                    <span className="self-center text-xs text-muted-foreground">info@media.cr</span>
+                      {DISNEY8_TDMAX_CHANNELS.map(channel => (
+                        <option key={channel.id} value={channel.id}>{channel.name}</option>
+                      ))}
+                    </select>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        type="url"
+                        aria-label="URL TDMax extraída"
+                        value={process.m3u8 || ''}
+                        readOnly
+                        placeholder="Se obtiene automáticamente al emitir"
+                        className="min-w-0 flex-1 basis-64 bg-card border border-border rounded-md px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring"
+                      />
+                      <Button
+                        type="button"
+                        onClick={() => fetchChannelUrl(processIndex)}
+                        disabled={fetchingChannel !== null || process.isEmitiendo || process.emitStatus === 'starting' || process.emitStatus === 'stopping'}
+                      >
+                        {fetchingChannel === processIndex ? 'Extrayendo…' : process.m3u8 ? 'Actualizar URL TDMax' : 'Obtener URL TDMax'}
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">Cuenta autorizada: info@media.cr. No hace falta obtener la URL antes: Emitir la renueva automáticamente.</p>
                   </div>
                 )}
                 {M3U_FILE_PROCESSES.has(processIndex) && !isTelecableDropdownActive && !isDisney8TdmaxActive && (
@@ -2932,7 +3004,9 @@ export default function EmisorM3U8Panel() {
               </select>
               <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
                 {outputProfile === 'passthrough'
-                  ? 'La señal sale del VPS EXACTAMENTE como la manda OBS (resolución/bitrate/codec). Cero re-encode, cero pérdida de calidad, CPU ~3%. Recomendado para SRT: configurá OBS en 720p · 2000-3000 kbps CBR · H264 main · keyframe 2s · AAC 128k 48 kHz.'
+                  ? isDisney8Tab
+                    ? 'La señal TDMax, Telecable u Oficial se publica sin volver a comprimir el video. Ahorra CPU, pero necesita que la fuente ya sea H.264/AAC compatible con XUI.'
+                    : 'La señal sale del VPS EXACTAMENTE como la manda OBS (resolución/bitrate/codec). Cero re-encode, cero pérdida de calidad, CPU ~3%. Recomendado para SRT: configurá OBS en 720p · 2000-3000 kbps CBR · H264 main · keyframe 2s · AAC 128k 48 kHz.'
                   : outputProfile === 'highquality'
                   ? 'Máxima nitidez (720p · CBR 4000k · AAC 192k · preset faster · GOP 2s · main profile). Ideal para deportes y fuentes que llegan a 3-4 Mbps (SRT/OBS, FOX+, FOX, Teletica, Canal 6, Disney 8). Consume ~2x CPU y ~2x ancho de banda que Normal; si la fuente llega por debajo de 2 Mbps no vas a ganar detalle.'
                   : outputProfile === 'hd720'
@@ -2952,6 +3026,7 @@ export default function EmisorM3U8Panel() {
             {HLS_OUTPUT_PROCESSES.has(processIndex) ? (() => {
               const hlsSlugs: Record<number, string> = {
                 [0]: 'Disney7',
+                [DISNEY8_INDEX]: 'Disney8',
                 [FUTV_URL_INDEX]: 'futv',
                 [TIGO_URL_INDEX]: 'Tigo',
                 [TELETICA_URL_INDEX]: 'Teletica',
@@ -2973,7 +3048,9 @@ export default function EmisorM3U8Panel() {
                 [CANAL13_INDEX]: 'canal13sinart',
               };
               const hlsSlug = hlsSlugs[processIndex] || `stream_${processIndex}`;
-              const hlsUrl = `${PUBLIC_HLS_BASE_URL}/live/${hlsSlug}/playlist.m3u8`;
+              const hlsUrl = processIndex === DISNEY8_INDEX
+                ? DISNEY8_PUBLIC_HLS_URL
+                : `${PUBLIC_HLS_BASE_URL}/live/${hlsSlug}/playlist.m3u8`;
               const isObsIngest = OBS_INGEST_PROCESSES.has(processIndex);
               const obsIngestUrl = processIndex === TIGO_URL_INDEX
                 ? TIGO_OBS_INGEST_URL
