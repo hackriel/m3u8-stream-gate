@@ -30,6 +30,7 @@ import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redac
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
 import { shouldAutoStartFutvSrt } from './boot-source-priority.js';
+import { DISNEY8_SRT, disney8SrtConfig, disney8PeerId, disney8AutomaticStartAllowed } from './disney8-srt.js';
 import { startFiller as foxStartFiller, stopFillerAndWait as foxStopFillerAndWait, isFillerActive as foxIsFillerActive, isFillerSupported as foxIsFillerSupported } from './fox-filler.js';
 
 // Tigo (ID 12) descartado. Se mantienen solo compat-shims mínimos para no romper cleanup legado.
@@ -694,7 +695,7 @@ const CHANNEL_MAP = {
 };
 
 // Procesos que emiten a HLS local en vez de RTMP
-const HLS_OUTPUT_PROCESSES = new Set(['0', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29']);
+const HLS_OUTPUT_PROCESSES = new Set(['0', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', String(DISNEY8_SRT.id)]);
 // Mapa de slug HLS por proceso (para la ruta /live/<slug>/playlist.m3u8)
 // FUTV (11), FUTV ALTERNO (17) y FUTV SRT (18) comparten slug 'futv' a propósito:
 // los 3 emiten al MISMO destino HLS local (/live/futv/playlist.m3u8) por métodos distintos
@@ -707,7 +708,7 @@ const HLS_OUTPUT_PROCESSES = new Set(['0', '10', '11', '12', '13', '14', '15', '
 // Disney 7 (ID 0) — M3U file passthrough con perfil VLC-like — también emite al slug 'Disney7'.
 // FOX+ URL (24), FOX+ SRT (22) y FOX+ ALTERNO (26) comparten slug 'foxmas' → mutex automático por slug HLS.
 // FOX URL (25) y FOX SRT (23) comparten slug 'fox' → mutex automático por slug HLS.
-const HLS_SLUG_MAP = { '0': 'Disney7', '10': 'Disney8', '11': 'futv', '12': 'Tigo', '13': 'Teletica', '14': 'Tdmas1', '15': 'Canal6', '16': 'Disney7', '17': 'futv', '18': 'futv', '19': 'Disney7', '20': 'Canal6', '21': 'Teletica', '22': 'foxmas', '23': 'fox', '24': 'foxmas', '25': 'fox', '26': 'foxmas', '27': 'Canal8', '28': 'Canal2', '29': 'canal13sinart' };
+const HLS_SLUG_MAP = { '0': 'Disney7', '10': 'Disney8', '11': 'futv', '12': 'Tigo', '13': 'Teletica', '14': 'Tdmas1', '15': 'Canal6', '16': 'Disney7', '17': 'futv', '18': 'futv', '19': 'Disney7', '20': 'Canal6', '21': 'Teletica', '22': 'foxmas', '23': 'fox', '24': 'foxmas', '25': 'fox', '26': 'foxmas', '27': 'Canal8', '28': 'Canal2', '29': 'canal13sinart', [DISNEY8_SRT.id]: DISNEY8_SRT.slug };
 
 // ───────────────────────────────────────────────────────────────────────
 // TELETICA URL (ID 13) — selector de fuente: 'official' | 'scraping'
@@ -1126,7 +1127,7 @@ const normalizeOutputProfile = (profile) => {
 const getOutputProfileConfig = (profile) => OUTPUT_PROFILES[normalizeOutputProfile(profile)];
 // IDs SRT ingest (16/18/20/21/22/23): default Passthrough (sin re-encode)
 // para preservar la calidad exacta de OBS y eliminar CPU/generation-loss.
-const SRT_INGEST_DEFAULT_PASSTHROUGH_IDS = new Set(['16','18','20','21','22','23']);
+const SRT_INGEST_DEFAULT_PASSTHROUGH_IDS = new Set(['16','18','20','21','22','23', String(DISNEY8_SRT.id)]);
 // Canales Telecable HLS de baja prioridad (Canal 8 / Canal 2): el usuario
 // los pidió en PASSTHROUGH por defecto para ahorrar CPU del VPS y mantener
 // la calidad original (no re-encode). Se permite override desde la UI.
@@ -1375,6 +1376,7 @@ const TIGO_BUFFER_WAIT_TIMEOUT_MS = 60000; // Máx 60s esperando primer buffer
 // Cuando el dashboard arranca un proceso SRT sin URL de origen, el sistema
 // arranca automáticamente el listener SRT en su puerto correspondiente.
 const SRT_INGEST_CONFIGS = {
+  [DISNEY8_SRT.id]: disney8SrtConfig(process.env),
   '12': {
     label: 'TIGO SRT',
     slug: 'Tigo',
@@ -1768,7 +1770,8 @@ const startSrtIngest = (process_id) => {
   // cualquier jitter >2ms causaba pausas. Ahora usamos latencyUs (= ms*1000).
   // Sumamos rcvbuf 64MB y fc 52428 para absorber ráfagas de retransmisión SRT
   // en redes residenciales con picos de jitter (hasta 250ms medidos).
-  let srtInput = `srt://0.0.0.0:${cfg.port}?mode=listener&latency=${cfg.latencyUs}&rcvbuf=67108864&fc=52428&pkt_size=1316`;
+  // Disney8 uses FFmpeg's supported byte-sized flight window; keep legacy channels unchanged.
+  let srtInput = `srt://0.0.0.0:${cfg.port}?mode=listener&latency=${cfg.latencyUs}&rcvbuf=67108864&${cfg.transportWindow || 'fc=52428'}&pkt_size=1316`;
   if (cfg.passphrase && cfg.passphrase.length >= 10) {
     srtInput += `&pbkeylen=16&passphrase=${encodeURIComponent(cfg.passphrase)}`;
   }
@@ -3739,6 +3742,30 @@ app.post('/api/emit', async (req, res) => {
     if (youtubeError) return res.status(400).json({ error: youtubeError });
     const isTigoHdmiProcess = process_id === '12' && TIGO_USE_HDMI;
 
+    // Shared Disney8 output: automatic retries never displace a live/queued peer.
+    const disney8Peer = disney8PeerId(process_id);
+    if (disney8Peer) {
+      const peerChild = ffmpegProcesses.get(disney8Peer)?.process;
+      const peerBusy = recoveryWorkExists(peerChild, autoRecoveryInProgress.get(disney8Peer),
+        emitInFlight.has(disney8Peer) || recoveryQueue.some(job => String(job.processId) === disney8Peer));
+      if (emitInFlight.has(disney8Peer)) {
+        return res.status(409).json({ error: 'Otra fuente Disney 8 está arrancando; espera a que termine.' });
+      }
+      if (is_recovery) {
+        if (!supabase) return res.status(503).json({ error: 'No se pudo verificar la prioridad Disney 8.' });
+        const { data: rows, error } = await supabase.from('emission_processes').select('id, always_on').in('id', [10, 30]);
+        if (error) return res.status(503).json({ error: 'No se pudo verificar la prioridad Disney 8.' });
+        if (!disney8AutomaticStartAllowed(process_id, rows || [], peerBusy)) {
+          return res.status(409).json({ error: 'La otra fuente Disney 8 conserva la salida compartida.' });
+        }
+      } else if (supabase) {
+        // An explicit source change retires the other reservation, even if it is down.
+        const { error } = await supabase.from('emission_processes').update({ always_on: false }).eq('id', Number(disney8Peer));
+        if (error) return res.status(503).json({ error: 'No se pudo guardar el cambio de fuente Disney 8.' });
+      }
+    }
+
+
     // Disney 8: Oficial (M3U), Telecable o TDMax. TDMax siempre se resuelve
     // desde el VPS para que la sesión y la IP de descarga coincidan.
     if (process_id === '10' && !is_recovery && source_mode) {
@@ -3987,11 +4014,12 @@ app.post('/api/emit', async (req, res) => {
             // ESCALADA OBLIGATORIA: si SIGTERM no lo mató, el ffmpeg viejo sigue
             // escribiendo segmentos al MISMO /live/<slug>/ → colisión de fragmentos
             // (pantalla negra momentánea en XUI). Forzamos SIGKILL.
-            if (!died && !otherProc.process.killed) {
+            if (!died) {
               sendLog(process_id, 'warn', `⛔ ${otherLabel} (ID ${otherPid}) no murió con SIGTERM — aplicando SIGKILL`);
               try { otherProc.process.kill('SIGKILL'); } catch (_) {}
-              try { await waitForProcessDeath(otherProc.process, 3000); } catch (_) {}
+              try { died = await waitForProcessDeath(otherProc.process, 3000); } catch (_) {}
             }
+            if (!died) throw new Error(`No se pudo detener ${otherLabel}; se conserva su salida HLS para evitar dos escritores.`);
             ffmpegProcesses.delete(otherPid);
           }
           // Si el pid víctima tiene listener SRT persistente (16/18/20/21/22/23), también lo bajamos.
@@ -4726,7 +4754,7 @@ app.post('/api/emit', async (req, res) => {
     }
 
     // Nombre del proceso para logs
-    const channelLabels = { '0': 'Disney 7', '1': 'FUTV', '3': 'TDmas 1', '4': 'Teletica', '5': 'Canal 6', '6': 'Multimedios', '7': 'Subida', '10': 'Disney 8', '11': 'FUTV URL', '12': 'TIGO SRT', '13': 'TELETICA URL', '14': 'TDMAS 1 URL', '15': 'CANAL 6 URL', '16': 'DISNEY 7 SRT', '17': 'FUTV ALTERNO', '18': 'FUTV SRT', '19': 'RANDOM Disney 7', '20': 'CANAL 6 SRT', '21': 'TELETICA SRT', '22': 'FOX+ SRT', '23': 'FOX SRT', '24': 'FOX+ URL', '25': 'FOX URL', '26': 'FOX+ ALTERNO', '27': 'Canal 8 URL', '28': 'Canal 2 URL', '29': 'Canal 13' };
+    const channelLabels = { '0': 'Disney 7', '1': 'FUTV', '3': 'TDmas 1', '4': 'Teletica', '5': 'Canal 6', '6': 'Multimedios', '7': 'Subida', '10': 'Disney 8', '11': 'FUTV URL', '12': 'TIGO SRT', '13': 'TELETICA URL', '14': 'TDMAS 1 URL', '15': 'CANAL 6 URL', '16': 'DISNEY 7 SRT', '17': 'FUTV ALTERNO', '18': 'FUTV SRT', '19': 'RANDOM Disney 7', '20': 'CANAL 6 SRT', '21': 'TELETICA SRT', '22': 'FOX+ SRT', '23': 'FOX SRT', '24': 'FOX+ URL', '25': 'FOX URL', '26': 'FOX+ ALTERNO', '27': 'Canal 8 URL', '28': 'Canal 2 URL', '29': 'Canal 13', '30': 'Disney 8 SRT' };
     const procName = channelLabels[String(process_id)] || `Proceso ${process_id}`;
     sendLog(process_id, 'info', outputProfile.passthrough
       ? `🎬 ${procName}: Perfil PASSTHROUGH → -c copy (sin re-encode, calidad original del CDN)${isRecovery ? ' [recovery]' : ''}`
@@ -8817,7 +8845,7 @@ const CHANNEL_CONFIGS_SERVER = {
   '0': 'Disney 7', '1': 'FUTV', '3': 'TDmas 1', '4': 'Teletica',
   '5': 'Canal 6', '6': 'Multimedios', '7': 'Subida', '10': 'Disney 8',
   '11': 'FUTV URL', '12': 'TIGO SRT', '13': 'TELETICA URL', '14': 'TDMAS 1 URL', '15': 'CANAL 6 URL',
-  '16': 'DISNEY 7 SRT', '17': 'FUTV ALTERNO', '18': 'FUTV SRT', '19': 'RANDOM Disney 7', '20': 'CANAL 6 SRT', '21': 'TELETICA SRT', '22': 'FOX+ SRT', '23': 'FOX SRT', '24': 'FOX+ URL', '25': 'FOX URL', '26': 'FOX+ ALTERNO', '27': 'Canal 8 URL', '28': 'Canal 2 URL', '29': 'Canal 13',
+  '16': 'DISNEY 7 SRT', '17': 'FUTV ALTERNO', '18': 'FUTV SRT', '19': 'RANDOM Disney 7', '20': 'CANAL 6 SRT', '21': 'TELETICA SRT', '22': 'FOX+ SRT', '23': 'FOX SRT', '24': 'FOX+ URL', '25': 'FOX URL', '26': 'FOX+ ALTERNO', '27': 'Canal 8 URL', '28': 'Canal 2 URL', '29': 'Canal 13', '30': 'Disney 8 SRT',
 };
 
 // Endpoint para toggle night_rest
@@ -9068,6 +9096,12 @@ server.listen(PORT, () => {
     // todas las emisiones marcadas como "Encendido siempre".
     setTimeout(async () => {
       try {
+        // Seed without overwriting a saved profile or enabled switch.
+        const { error: seedError } = await supabase.from('emission_processes').upsert({
+          id: DISNEY8_SRT.id, m3u8: 'srt://obs', rtmp: 'hls-local',
+          output_profile: DISNEY8_SRT.defaultProfile,
+        }, { onConflict: 'id', ignoreDuplicates: true });
+        if (seedError) sendLog('30', 'error', `No se pudo registrar Disney 8 SRT: ${seedError.message}`);
         const { data: alwaysOnRows, error } = await supabase
           .from('emission_processes')
           .select('id, source_url, m3u8, rtmp, always_on, player_url')
@@ -9098,7 +9132,7 @@ server.listen(PORT, () => {
           manualStopProcesses.delete(Number(pid));
 
           try {
-            if (PI_SRT_INGEST_PROCESSES.has(pid)) {
+            if (isSrtIngestProcess(pid)) {
               // SRT-ingest desde Raspberry Pi5: abrir listener SRT + ETAPA 2.
               const cfg = SRT_INGEST_CONFIGS[pid];
               sendLog(pid, 'info', `🔁 Always-on: relanzando ${cfg?.label || `SRT ${pid}`} (listener desde Pi5)...`);
@@ -9219,7 +9253,7 @@ server.listen(PORT, () => {
           // SRT/OBS locales excluidos del refresh horario:
           //   12/16/18 = OBS local;  21/22/23 = SRT-ingest desde Pi5 (el Pi5 refresca su propio token TDMax).
           // FUTV ALTERNO (17) sí refresca si tiene player_url.
-          if (pid === '12' || pid === '16' || pid === '18' || PI_SRT_INGEST_PROCESSES.has(pid)) return;
+          if (isSrtIngestProcess(pid)) return;
 
           // Guard: si refrescamos hace <60 min, saltar (evita doble disparo en la misma ventana)
           const lastRefresh = row.last_refresh_at ? new Date(row.last_refresh_at).getTime() : 0;
@@ -9371,7 +9405,7 @@ server.listen(PORT, () => {
   //     autoRecoverChannel se rindió (sin fallback URL), aquí lo re-disparamos
   //     con scrape fresco para no quedar muerto hasta intervención manual.
   //   • ID 26 (FOX+ ALTERNO): mismo patrón usando player_url persistida.
-  const ALWAYS_ON_WATCHDOG_IDS = ['10', '15', '21', '22', '23', '24', '25', '26'];
+  const ALWAYS_ON_WATCHDOG_IDS = ['10', '15', '21', '22', '23', '24', '25', '26', '30'];
 
   const tryRelaunchAlwaysOnChannel = async (PID) => {
     if (!supabase) return;

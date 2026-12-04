@@ -16,3 +16,6 @@
 - FUTV SRT (18) auto-starts at boot only when FUTV URL (11) and hidden FUTV Alterno (17) have no always_on reservation, so SRT cannot take the shared HLS output before the persisted URL source recovers.
 - Channel health levels measure continuity only (process state, sustained FPS, speed, recent recoveries); x264 Q is reported as a note and never changes the level, because compression rises with scene detail without implying reception or delivery faults. Server (health-level.js) and panel (src/lib/streamHealth.ts) must stay aligned.
 - Production output profiles live in encoding-profiles.js; new profiles add optional fields (maxrate, scaleFilter, level) consumed by helpers so existing profiles' FFmpeg arguments stay byte-identical, enforced by tests/encoding-profiles.test.js.
+
+- Disney 8 SRT configuration lives in disney8-srt.js and uses the generic single-FFmpeg ingest; its shared-output peer is guarded on automatic retries and manual starts retire the peer reservation, preventing competing writers after source changes.
+- Disney 8 SRT uses FFmpeg's byte-sized ffs option rather than the unsupported fc query parameter; keep its receive buffer below the flight window and preserve existing channels' transport settings.

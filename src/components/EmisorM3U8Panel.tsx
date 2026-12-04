@@ -16,6 +16,7 @@ import { ViewerDetailsDialog } from "@/components/ViewerDetailsDialog";
 import { computeStreamHealthSmoothed, healthTooltip, getHealthHistory, type HealthLevel } from "@/lib/streamHealth";
 import { HealthBars } from "@/components/HealthBars";
 import { getVpsHost, apiUrl } from "@/lib/apiUrl";
+import { DISNEY8_SRT } from '../../disney8-srt.js';
 
 
 // ⚠️ Importante sobre User-Agent y RTMP desde el navegador:
@@ -26,7 +27,7 @@ import { getVpsHost, apiUrl } from "@/lib/apiUrl";
 //   fuente (m3u8) y la publique al RTMP destino. Esta UI llama endpoints
 //   /api/emit (POST) y /api/emit/stop (POST) que debes implementar.
 
-const NUM_PROCESSES = 30;
+const NUM_PROCESSES = 31;
 const FILE_UPLOAD_INDEX = 7; // "Subida" process
 const DISNEY8_INDEX = 10; // "Disney 8" process - same as Disney 7
 const FUTV_URL_INDEX = 11; // "FUTV URL" process - HLS output
@@ -48,6 +49,8 @@ const FOXMAS_ALTERNO_INDEX = 26; // FOX+ ALTERNO: URL eventual pegada (mismo pat
 const CANAL8_URL_INDEX = 27; // Canal 8 URL: TELECABLE-only (contentId MULTIMEDIOS), slug HLS Canal8
 const CANAL2_URL_INDEX = 28; // Canal 2 URL: TELECABLE-only (contentId CDR), slug HLS Canal2
 const CANAL13_INDEX = 29; // Canal 13: TELECABLE-only con dropdown (default SINART13), slug HLS canal13sinart
+const DISNEY8_SRT_INDEX = DISNEY8_SRT.id;
+const DISNEY8_SRT_INGEST_URL = `srt://${getVpsHost()}:${DISNEY8_SRT.port}?streamid=${DISNEY8_SRT.streamId}&latency=${DISNEY8_SRT.latencyMs * 1000}`;
 const CANAL13_DEFAULT_CONTENT_ID = 'SINART13';
 
 // Procesos que usan la cuenta TDMax 'pi' (info@media.cr) en vez de la principal.
@@ -143,7 +146,7 @@ const VALID_OUTPUT_PROFILES = new Set<string>([
   "passthrough", "highquality", "hd720", "normal", "normalpro", "classic1000", "classic1000plus", "deportes1200",
 ]);
 // IDs SRT ingest: arrancan por defecto en Passthrough (sin re-encode).
-const SRT_INGEST_INDEXES = new Set<number>([16, 18, 20, 21, 22, 23]);
+const SRT_INGEST_INDEXES = new Set<number>([16, 18, 20, 21, 22, 23, DISNEY8_SRT_INDEX]);
 // IDs HLS de baja prioridad (Canal 8 / Canal 2 Telecable): por petición del
 // usuario default a Passthrough — la señal sale tal cual llega del CDN
 // (sin compresión) para ahorrar CPU del VPS en canales poco vistos.
@@ -180,9 +183,9 @@ const HIDDEN_PROCESSES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, FUTV_ALTERNO_IN
 // Procesos que emiten HLS local (sin RTMP)
 // ID 0 (Disney 7) ahora emite HLS al slug 'Disney7' (igual que RANDOM Disney 7).
 // Disney 8 (ID 10) emite a su URL HLS fija /live/Disney8/playlist.m3u8.
-const HLS_OUTPUT_PROCESSES = new Set([0, DISNEY8_INDEX, FUTV_URL_INDEX, TIGO_URL_INDEX, TELETICA_URL_INDEX, TDMAS1_URL_INDEX, CANAL6_URL_INDEX, DISNEY7_URL_INDEX, FUTV_ALTERNO_INDEX, FUTV_SRT_INDEX, RANDOM_DISNEY7_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX, FOXMAS_URL_INDEX, FOX_URL_INDEX, FOXMAS_ALTERNO_INDEX, CANAL8_URL_INDEX, CANAL2_URL_INDEX, CANAL13_INDEX]);
+const HLS_OUTPUT_PROCESSES = new Set([0, DISNEY8_INDEX, FUTV_URL_INDEX, TIGO_URL_INDEX, TELETICA_URL_INDEX, TDMAS1_URL_INDEX, CANAL6_URL_INDEX, DISNEY7_URL_INDEX, FUTV_ALTERNO_INDEX, FUTV_SRT_INDEX, RANDOM_DISNEY7_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX, FOXMAS_URL_INDEX, FOX_URL_INDEX, FOXMAS_ALTERNO_INDEX, CANAL8_URL_INDEX, CANAL2_URL_INDEX, CANAL13_INDEX, DISNEY8_SRT_INDEX]);
 // Procesos que reciben SRT desde OBS (entrada manual interna)
-const OBS_INGEST_PROCESSES = new Set<number>([TIGO_URL_INDEX, DISNEY7_URL_INDEX, FUTV_SRT_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX]);
+const OBS_INGEST_PROCESSES = new Set<number>([TIGO_URL_INDEX, DISNEY7_URL_INDEX, FUTV_SRT_INDEX, CANAL6_SRT_INDEX, TELETICA_SRT_INDEX, FOXMAS_SRT_INDEX, FOX_SRT_INDEX, DISNEY8_SRT_INDEX]);
 // Procesos eventuales que aceptan URL pegada del usuario y necesitan scraping dinámico
 const PASTE_URL_PROCESSES = new Set<number>([FUTV_ALTERNO_INDEX, FOXMAS_ALTERNO_INDEX]);
 // Procesos que reciben un archivo M3U con headers + URL (passthrough -c copy)
@@ -193,6 +196,7 @@ const M3U_FILE_PROCESSES = new Set<number>([0, DISNEY8_INDEX, RANDOM_DISNEY7_IND
 // Procesos que comparten la salida HLS /live/Disney7/playlist.m3u8
 // → mutuamente excluyentes (solo uno activo a la vez).
 const DISNEY7_SHARED_OUTPUT = [0, DISNEY7_URL_INDEX, RANDOM_DISNEY7_INDEX];
+const DISNEY8_SHARED_OUTPUT = [DISNEY8_INDEX, DISNEY8_SRT_INDEX];
 // Índices visibles para renderizar tabs
 const VISIBLE_PROCESSES = Array.from({ length: NUM_PROCESSES }, (_, i) => i).filter(i => !HIDDEN_PROCESSES.has(i));
 
@@ -337,6 +341,7 @@ const CHANNEL_CONFIGS: ChannelConfig[] = [
   { name: "Canal 8 URL", scrapeFn: null, channelId: null, fetchLabel: "📡 Telecable" },
   { name: "Canal 2 URL", scrapeFn: null, channelId: null, fetchLabel: "📡 Telecable" },
   { name: "Canal 13", scrapeFn: null, channelId: null, fetchLabel: "📡 Telecable" },
+  { name: "Disney 8 SRT", scrapeFn: null, channelId: null, fetchLabel: "", presetUrl: SRT_INTERNAL_SOURCE_URL },
 ];
 
 const defaultProcess = (): EmissionProcess => ({
@@ -517,8 +522,9 @@ export default function EmisorM3U8Panel() {
         
         const baseRows = Array.from({ length: NUM_PROCESSES }, (_, id) => ({
           id,
-          m3u8: '',
-          rtmp: '',
+          m3u8: OBS_INGEST_PROCESSES.has(id) ? SRT_INTERNAL_SOURCE_URL : '',
+          rtmp: HLS_OUTPUT_PROCESSES.has(id) ? 'hls-local' : '',
+          output_profile: getDefaultOutputProfile(id),
           preview_suffix: '/video.m3u8',
           is_emitting: false,
           elapsed: 0,
@@ -1327,6 +1333,7 @@ export default function EmisorM3U8Panel() {
   useEffect(() => {
     const canal6Preset = CHANNEL_CONFIGS[CANAL6_URL_INDEX]?.presetUrl;
     const tigoPreset = CHANNEL_CONFIGS[TIGO_URL_INDEX]?.presetUrl;
+    const disney8SrtPreset = CHANNEL_CONFIGS[DISNEY8_SRT_INDEX]?.presetUrl;
     const disney7Preset = CHANNEL_CONFIGS[DISNEY7_URL_INDEX]?.presetUrl;
     const futvSrtPreset = CHANNEL_CONFIGS[FUTV_SRT_INDEX]?.presetUrl;
     const canal6SrtPreset = CHANNEL_CONFIGS[CANAL6_SRT_INDEX]?.presetUrl;
@@ -1337,6 +1344,11 @@ export default function EmisorM3U8Panel() {
     setProcesses(prev => {
       let changed = false;
       const next = [...prev];
+
+      if (disney8SrtPreset && (next[DISNEY8_SRT_INDEX]?.m3u8 !== disney8SrtPreset || next[DISNEY8_SRT_INDEX]?.rtmp !== tigoRtmp)) {
+        next[DISNEY8_SRT_INDEX] = { ...next[DISNEY8_SRT_INDEX], m3u8: disney8SrtPreset, rtmp: tigoRtmp };
+        changed = true;
+      }
 
       if (tigoPreset && (next[TIGO_URL_INDEX]?.m3u8 !== tigoPreset || next[TIGO_URL_INDEX]?.rtmp !== tigoRtmp)) {
         next[TIGO_URL_INDEX] = { ...next[TIGO_URL_INDEX], m3u8: tigoPreset, rtmp: tigoRtmp };
@@ -1380,6 +1392,11 @@ export default function EmisorM3U8Panel() {
 
       return changed ? next : prev;
     });
+
+    if (disney8SrtPreset) {
+      supabase.from('emission_processes').update({ m3u8: disney8SrtPreset, rtmp: tigoRtmp }).eq('id', DISNEY8_SRT_INDEX)
+        .then(({ error }) => { if (error) console.error('Error guardando preset Disney 8 SRT:', error); });
+    }
 
     if (tigoPreset) {
       supabase
@@ -1768,11 +1785,12 @@ export default function EmisorM3U8Panel() {
 
     // Mutex entre todos los procesos que comparten /live/Disney7/playlist.m3u8
     // (Disney 7 ID 0, DISNEY 7 SRT ID 16, RANDOM Disney 7 ID 19).
-    if (DISNEY7_SHARED_OUTPUT.includes(processIndex)) {
-      for (const otherIdx of DISNEY7_SHARED_OUTPUT) {
+    const sharedOutput = DISNEY8_SHARED_OUTPUT.includes(processIndex) ? DISNEY8_SHARED_OUTPUT : DISNEY7_SHARED_OUTPUT;
+    if (sharedOutput.includes(processIndex)) {
+      for (const otherIdx of sharedOutput) {
         if (otherIdx === processIndex) continue;
         if (processes[otherIdx]?.isEmitiendo) {
-          toast.info(`Deteniendo ${CHANNEL_CONFIGS[otherIdx].name} (comparten salida Disney7)...`);
+          toast.info(`Deteniendo ${CHANNEL_CONFIGS[otherIdx].name} (comparten salida Disney)...`);
           try {
             await fetch(apiUrl("/api/emit/stop"), {
               method: "POST",
@@ -2271,6 +2289,7 @@ export default function EmisorM3U8Panel() {
       { bg: "bg-orange-400", text: "text-orange-300", stroke: "#fb923c", name: "Canal 8 URL" },
       { bg: "bg-sky-600", text: "text-sky-400", stroke: "#0284c7", name: "Canal 2 URL" },
       { bg: "bg-teal-600", text: "text-teal-400", stroke: "#0d9488", name: "Canal 13" },
+      { bg: "bg-secondary", text: "text-foreground", stroke: "hsl(var(--foreground))", name: "Disney 8 SRT" },
     ];
     return colors[processIndex];
   };
@@ -2890,6 +2909,8 @@ export default function EmisorM3U8Panel() {
                     placeholder={
                       hideM3u8Input
                         ? 'La URL se resuelve automáticamente desde Telecable'
+                        : processIndex === DISNEY8_SRT_INDEX
+                        ? DISNEY8_SRT_INGEST_URL
                         : processIndex === TIGO_URL_INDEX
                         ? TIGO_OBS_INGEST_URL
                         : processIndex === DISNEY7_URL_INDEX
@@ -3028,6 +3049,7 @@ export default function EmisorM3U8Panel() {
               const hlsSlugs: Record<number, string> = {
                 [0]: 'Disney7',
                 [DISNEY8_INDEX]: 'Disney8',
+                [DISNEY8_SRT_INDEX]: DISNEY8_SRT.slug,
                 [FUTV_URL_INDEX]: 'futv',
                 [TIGO_URL_INDEX]: 'Tigo',
                 [TELETICA_URL_INDEX]: 'Teletica',
@@ -3049,11 +3071,13 @@ export default function EmisorM3U8Panel() {
                 [CANAL13_INDEX]: 'canal13sinart',
               };
               const hlsSlug = hlsSlugs[processIndex] || `stream_${processIndex}`;
-              const hlsUrl = processIndex === DISNEY8_INDEX
+              const hlsUrl = DISNEY8_SHARED_OUTPUT.includes(processIndex)
                 ? DISNEY8_PUBLIC_HLS_URL
                 : `${PUBLIC_HLS_BASE_URL}/live/${hlsSlug}/playlist.m3u8`;
               const isObsIngest = OBS_INGEST_PROCESSES.has(processIndex);
-              const obsIngestUrl = processIndex === TIGO_URL_INDEX
+              const obsIngestUrl = processIndex === DISNEY8_SRT_INDEX
+                ? DISNEY8_SRT_INGEST_URL
+                : processIndex === TIGO_URL_INDEX
                 ? TIGO_OBS_INGEST_URL
                 : processIndex === DISNEY7_URL_INDEX
                   ? DISNEY7_OBS_INGEST_URL

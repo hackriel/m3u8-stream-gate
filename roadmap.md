@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Disney 8 SRT: ID 30, UDP 9007, salida Disney8 compartida con ID 10; panel y ambos uptime verificados, registro persistido detenido/Passthrough, recuperación con prioridad segura, 71 pruebas aprobadas incluyendo SRT real local → HLS H264/AAC; instrucciones SSH entregadas.
+- [ ] Verificar Disney 8 SRT casa→VPS y reproducción XUI: requiere actualización nocturna del VPS, apertura UDP 9007 y envío desde Pearl/OBS; no se alteraron emisiones reales.
+
 - [x] FUTV: evitar autoarranque de FUTV SRT cuando FUTV URL/Alterno tenga always-on; ocultar tab FUTV Alterno (17), añadir pruebas y verificar pantalla.
 
 - [x] Disney 8 (ID 10): HLS fijo `/live/Disney8/playlist.m3u8`; Oficial/Telecable/TDMax FUTV/TDmas 1/Teletica con persistencia y recuperación. 59 pruebas y flujo visual simulado aprobados; emisión real pendiente de actualizar VPS.

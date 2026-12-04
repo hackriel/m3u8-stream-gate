@@ -187,6 +187,7 @@ ufw allow 8081/tcp  >/dev/null 2>&1 || true
 #   9004 = Teletica (Pi5 → VPS)
 #   9005 = FOX+     (Pi5 → VPS)
 #   9006 = FOX      (Pi5 → VPS)
+#   9007 = Disney 8 SRT (Pearl/OBS → VPS)
 ufw allow 9000:9010/udp >/dev/null 2>&1 || true
 
 # Habilitar UFW sin prompt (no bloquear la sesión SSH actual)
