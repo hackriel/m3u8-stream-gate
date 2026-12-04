@@ -11,3 +11,4 @@ Columnas en emission_processes: `always_on` (bool), `last_refresh_at` (timestamp
 - Watchdog always-on cada 2 min: la lista de IDs es **dinámica** (todas las filas con always_on=true en BD, excepto 12/16/18), con fallback a la lista fija 15/21/22/23/24/25/26. Maneja 13 en modo oficial (Bradmax) y 17/26 vía player_url.
 - El bloqueo horario 1-5 AM del watchdog solo aplica a filas con `night_rest=true`; los demás canales pueden rescatarse a las 3-4 AM si el refresh falló.
 - Stop manual del usuario desactiva always_on. Stop con internal_refresh:true NO lo desactiva.
+- FUTV SRT (18) solo se autoarranca al boot si FUTV URL (11) y FUTV ALTERNO (17) no tienen always_on; así no toma la salida compartida antes de la recuperación de una fuente URL prioritaria.

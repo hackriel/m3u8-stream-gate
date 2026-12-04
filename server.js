@@ -29,6 +29,7 @@ import { telecableInputArgs, classifyStreamFailure } from './streaming-transport
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
+import { shouldAutoStartFutvSrt } from './boot-source-priority.js';
 import { startFiller as foxStartFiller, stopFillerAndWait as foxStopFillerAndWait, isFillerActive as foxIsFillerActive, isFillerSupported as foxIsFillerSupported } from './fox-filler.js';
 
 // Tigo (ID 12) descartado. Se mantienen solo compat-shims mínimos para no romper cleanup legado.
@@ -9560,11 +9561,25 @@ server.listen(PORT, () => {
     }
   }, 2500);
 
-  // Auto-arranque FUTV SRT (id 18): salida HLS local lista para recibir SRT de OBS
+  // Auto-arranque FUTV SRT (id 18): no debe tomar la salida compartida si
+  // FUTV URL/Alterno está reservado con always_on; ese flujo se recupera a los 8s.
   setTimeout(async () => {
     try {
       const futvSrtRunning = ffmpegProcesses.get('18');
       if (futvSrtRunning?.process && !futvSrtRunning.process.killed) return;
+
+      const { data: futvPriorityRows, error: futvPriorityError } = await supabase
+        .from('emission_processes')
+        .select('id, always_on')
+        .in('id', [11, 17]);
+      if (futvPriorityError) {
+        sendLog('18', 'warn', `⚠️ FUTV SRT no se autoarranca: no se pudo verificar la fuente FUTV prioritaria (${futvPriorityError.message})`);
+        return;
+      }
+      if (!shouldAutoStartFutvSrt(futvPriorityRows || [])) {
+        sendLog('18', 'info', '⏭️ FUTV SRT no se autoarranca: FUTV URL/Alterno tiene prioridad con Encendido siempre');
+        return;
+      }
 
       sendLog('18', 'info', '🚀 Auto-arranque FUTV SRT al iniciar servidor...');
       await fetch(`http://localhost:${PORT}/api/emit`, {

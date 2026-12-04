@@ -172,10 +172,11 @@ const getDefaultOutputProfile = (processIndex: number): OutputProfile =>
 // 1, 3, 4, 5, 6, 7: tabs antiguos (FUTV, TDmas 1, Teletica, Canal 6, Multimedios, Subida)
 //   reemplazados por la nueva tecnología (FUTV URL, TDMAS 1 URL, TELETICA URL, CANAL 6 URL, FUTV ALTERNO).
 // 15 (CANAL 6 URL): descartado por petición del usuario.
+// 17 (FUTV ALTERNO): oculto por petición del usuario; se conserva su lógica por compatibilidad.
 // 19 (RANDOM Disney 7): funcionalidad migrada al tab Disney 7 (ID 0).
 //   La lógica permanece en el código por si se necesita revertir; solo se ocultan los tabs.
 // 12 (TIGO SRT): descartado — Tigo HDCP bloquea Cam Link 4K (memoria del proyecto).
-const HIDDEN_PROCESSES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 19, FOXMAS_ALTERNO_INDEX]);
+const HIDDEN_PROCESSES = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 12, FUTV_ALTERNO_INDEX, 19, FOXMAS_ALTERNO_INDEX]);
 // Procesos que emiten HLS local (sin RTMP)
 // ID 0 (Disney 7) ahora emite HLS al slug 'Disney7' (igual que RANDOM Disney 7).
 // Disney 8 (ID 10) emite a su URL HLS fija /live/Disney8/playlist.m3u8.
