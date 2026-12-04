@@ -1,5 +1,7 @@
 # Roadmap
 
+- [ ] FUTV: evitar autoarranque de FUTV SRT cuando FUTV URL/Alterno tenga always-on; ocultar tab FUTV Alterno (17), añadir pruebas y verificar pantalla.
+
 - [x] Disney 8 (ID 10): HLS fijo `/live/Disney8/playlist.m3u8`; Oficial/Telecable/TDMax FUTV/TDmas 1/Teletica con persistencia y recuperación. 59 pruebas y flujo visual simulado aprobados; emisión real pendiente de actualizar VPS.
 
 - [x] Analizar incidente TDMax TDMAS 1 del 11 de noviembre (05:01:16 CR, nuevo fallo 05:01:42): corregir supervisión tras SIGTERM, exigir frame positivo, conservar probing 3s/2MB y evitar bloqueo por flags optimistas en always-on; 17 pruebas aprobadas, incluido cierre de proceso real. Estabilidad VPS pendiente de despliegue; el registro termina en el segundo fallo.
