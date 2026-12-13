@@ -1,4 +1,5 @@
 # Architecture rules
+- HLS availability and cleanup use actual local child liveness across shared slugs; stopped/orphaned outputs return uncached 404, SRT requires recent positive frames, and session cleanup runs after confirmed exit to prevent replay without deleting a live peer's media.
 - TDMax recovery helpers keep live-edge H264 probing at the normal budget and distinguish signal delivery from process exit; watchdogs require positive video frames and recovery fallbacks share the queue to avoid hidden stalls and concurrency bypasses.
 - Always-on retry eligibility relies on local child liveness and active/queued work rather than optimistic persisted emitting flags, so failed scraping cannot latch a channel out of subsequent retries.
 - Delivered HLS bitrate uses completed playlist segment bytes divided by EXTINF media duration, never the polling interval, to avoid counting segment bursts as sustained output rate.

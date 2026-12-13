@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Evitar repetición del último HLS tras apagar Disney 7/Disney 8 y demás salidas: limpieza de cierres/paradas sin proceso/huérfanos, HTTP 404 sin caché, guard SRT de 8s y respeto de escritor compartido; nueve pruebas nuevas aprobadas, incluida salida FFmpeg real → cierre → HTTP 404 → limpieza final.
+- [ ] Validar corte Pearl/OBS → VPS → XUI tras desplegar la limpieza: requiere actualización del VPS y envío/corte real; la prueba SRT previa no logró conectar caller/listener en este entorno (79/80 pruebas totales aprobadas).
+
 - [x] Disney 8 SRT: ID 30, UDP 9007, salida Disney8 compartida con ID 10; panel y ambos uptime verificados, registro persistido detenido/Passthrough, recuperación con prioridad segura, 71 pruebas aprobadas incluyendo SRT real local → HLS H264/AAC; instrucciones SSH entregadas.
 - [ ] Verificar Disney 8 SRT casa→VPS y reproducción XUI: requiere actualización nocturna del VPS, apertura UDP 9007 y envío desde Pearl/OBS; no se alteraron emisiones reales.
 

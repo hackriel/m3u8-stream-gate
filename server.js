@@ -31,6 +31,7 @@ import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8Tdm
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
 import { shouldAutoStartFutvSrt } from './boot-source-priority.js';
 import { DISNEY8_SRT, disney8SrtConfig, disney8PeerId, disney8AutomaticStartAllowed } from './disney8-srt.js';
+import { clearHlsOutput, liveHlsWriters, hlsAvailabilityMiddleware } from './hls-output-lifecycle.js';
 import { startFiller as foxStartFiller, stopFillerAndWait as foxStopFillerAndWait, isFillerActive as foxIsFillerActive, isFillerSupported as foxIsFillerSupported } from './fox-filler.js';
 
 // Tigo (ID 12) descartado. Se mantienen solo compat-shims mínimos para no romper cleanup legado.
@@ -265,18 +266,8 @@ function clearHlsSlugForPid(pid, logTag = null) {
   try { if (typeof srtFeedLossCleared !== 'undefined') srtFeedLossCleared.delete(String(pid)); } catch (_) {}
   const slug = (typeof HLS_SLUG_MAP !== 'undefined') ? HLS_SLUG_MAP[String(pid)] : null;
   if (!slug) return false;
-  // ¿Hay OTRO proceso vivo escribiendo al mismo slug?
-  for (const [otherPid, otherSlug] of Object.entries(HLS_SLUG_MAP)) {
-    if (otherPid === String(pid)) continue;
-    if (otherSlug !== slug) continue;
-    if (ffmpegProcesses && (ffmpegProcesses.has(otherPid) || ffmpegProcesses.has(Number(otherPid)))) {
-      return false; // alguien más sigue escribiendo, no limpiamos
-    }
-  }
-  const dir = path.join(HLS_OUTPUT_DIR, slug);
   try {
-    if (fs.existsSync(dir)) {
-      fs.rmSync(dir, { recursive: true, force: true });
+    if (clearHlsOutput(HLS_OUTPUT_DIR, slug, HLS_SLUG_MAP, ffmpegProcesses, pid)) {
       try { sendLog(pid, 'info', `🧹 HLS /live/${slug} limpiado${logTag ? ` (${logTag})` : ''} — clientes caerán a backup`); } catch (_) {}
       return true;
     }
@@ -503,7 +494,10 @@ app.use('/live', (req, res, next) => {
     res.setHeader('Cache-Control', 'public, max-age=30');
   }
   next();
-}, express.static(HLS_OUTPUT_DIR));
+}, (req, res, next) => hlsAvailabilityMiddleware({
+  channelMap: HLS_SLUG_MAP, processes: ffmpegProcesses,
+  lastFrames: lastFrameTime, isSrt: isSrtIngestProcess, feedLossMs: SRT_FEED_LOSS_MS,
+})(req, res, next), express.static(HLS_OUTPUT_DIR), (_req, res) => res.sendStatus(404));
 
 
 
@@ -2543,14 +2537,12 @@ setInterval(() => {
 // ───────────────────────────────────────────────────────────────────────
 // SRT FEED-LOSS GUARD (corta el "loop" del último fragmento en XUI)
 // Cuando el publisher SRT (OBS / Pearl Nano) corta la señal, el FFmpeg
-// listener NO muere: sigue escuchando el puerto sin recibir datos. El
-// playlist HLS queda congelado con sus últimos 8 segmentos y `omit_endlist`,
-// así que XUI/Odin lo interpretan como live y reproducen esa ventana en
-// bucle infinito.
+// listener puede seguir vivo sin datos o cerrar dejando archivos en disco.
+// La última ventana HLS permanece descargable si no se limpia o bloquea,
+// y algunos clientes vuelven a reproducirla.
 // Solución: si un canal SRT lleva > SRT_FEED_LOSS_MS sin producir frames,
 // borramos playlist.m3u8 + segmentos de su slug → los clientes reciben 404
-// y caen a su URL de backup. Cuando el publisher vuelve, FFmpeg reescribe
-// el playlist (append_list + epoch) y el canal revive solo.
+// y pueden caer a su URL de backup. La sesión nueva genera archivos nuevos.
 // ───────────────────────────────────────────────────────────────────────
 const SRT_FEED_LOSS_MS = parseInt(process.env.SRT_FEED_LOSS_MS || '8000', 10);
 // SESSION KILL: además de borrar el playlist, matamos el FFmpeg listener para
@@ -2560,12 +2552,23 @@ const SRT_FEED_LOSS_MS = parseInt(process.env.SRT_FEED_LOSS_MS || '8000', 10);
 // sesión limpia y no puede reproducirse contenido de la emisión anterior.
 const SRT_FEED_LOSS_KILL = (process.env.SRT_FEED_LOSS_KILL || '1') !== '0';
 const srtFeedLossCleared = new Set(); // pids ya limpiados (evita spam de logs)
+const srtFeedLossTerminating = new Set();
+
+// Also remove leftovers from previous server sessions or already exited children.
+// A live peer sharing the output always wins, regardless of persisted flags.
+setInterval(() => {
+  for (const slug of new Set(Object.values(HLS_SLUG_MAP))) {
+    if (liveHlsWriters(slug, HLS_SLUG_MAP, ffmpegProcesses).length) continue;
+    try { clearHlsOutput(HLS_OUTPUT_DIR, slug, HLS_SLUG_MAP, ffmpegProcesses); }
+    catch (err) { console.warn(`HLS cleanup ${slug}: ${err.message}`); }
+  }
+}, 3000);
 
 setInterval(() => {
   for (const [processId, processData] of ffmpegProcesses.entries()) {
     const pid = String(processId);
     if (!isSrtIngestProcess(pid)) continue;
-    if (!processData || !processData.process || processData.process.killed) continue;
+    if (!processData?.process || hasProcessExited(processData.process)) continue;
 
     const lastFrame = lastFrameTime.get(processId) || lastFrameTime.get(pid) || lastFrameTime.get(Number(pid));
     if (!lastFrame) continue; // nunca arrancó: lo maneja el watchdog de arranque
@@ -2576,54 +2579,29 @@ setInterval(() => {
       if (srtFeedLossCleared.has(pid)) continue;
       const slug = HLS_SLUG_MAP[pid];
       if (!slug) continue;
-      const dir = path.join(HLS_OUTPUT_DIR, slug);
-      let removed = 0;
+      let removed = false;
       try {
-        if (fs.existsSync(dir)) {
-          for (const f of fs.readdirSync(dir)) {
-            if (f.endsWith('.m3u8') || f.endsWith('.ts')) {
-              try { fs.unlinkSync(path.join(dir, f)); removed++; } catch (_) {}
-            }
-          }
-        }
+        removed = clearHlsOutput(HLS_OUTPUT_DIR, slug, HLS_SLUG_MAP, ffmpegProcesses, pid);
       } catch (_) {}
       srtFeedLossCleared.add(pid);
       try {
-        sendLog(pid, 'warn', `📴 FUENTE SRT CAÍDA — último frame hace ${Math.floor(stalledMs / 1000)}s. Playlist HLS eliminado (${removed} archivos) → XUI recibe 404 y salta a su URL de backup.`);
+        sendLog(pid, 'warn', `📴 FUENTE SRT CAÍDA — último frame hace ${Math.floor(stalledMs / 1000)}s. ${removed ? 'Archivos HLS eliminados' : 'Sin archivos eliminables o salida compartida protegida'} — no se entregará la ventana antigua de esta sesión.`);
       } catch (_) {}
 
       // SOURCE OFF = SOURCE COMPLETELY DEAD: matamos el proceso para destruir
       // todo el estado de la sesión (socket SRT, cola MPEG-TS, timestamps,
       // numeración de segmentos). El recovery crea una sesión nueva desde cero.
-      if (SRT_FEED_LOSS_KILL && !isProcessManuallyStopped(pid)) {
+      if (SRT_FEED_LOSS_KILL && !isProcessManuallyStopped(pid) && !srtFeedLossTerminating.has(pid)) {
         const child = processData.process;
         const childPid = child.pid;
-        try {
-          sendLog(pid, 'warn', `🔪 Cerrando sesión SRT anterior — matando FFmpeg PID ${childPid} (SIGTERM)`);
-          child.kill('SIGTERM');
-          setTimeout(() => {
-            try {
-              if (child.exitCode === null && !child.killed) {
-                child.kill('SIGKILL');
-                sendLog(pid, 'warn', `🔪 FFmpeg PID ${childPid} no cerró en 3s → SIGKILL`);
-              }
-            } catch (_) {}
-          }, 3000);
-        } catch (err) {
-          try { sendLog(pid, 'error', `No se pudo cerrar FFmpeg PID ${childPid}: ${err.message}`); } catch (_) {}
-        }
-        // Limpieza final del directorio (incluye .tmp/parciales del muxer).
-        try {
-          if (fs.existsSync(dir)) {
-            for (const f of fs.readdirSync(dir)) {
-              try { fs.unlinkSync(path.join(dir, f)); } catch (_) {}
-            }
-          }
-        } catch (_) {}
-        lastFrameTime.delete(processId);
-        lastFrameTime.delete(pid);
-        lastFrameTime.delete(Number(pid));
-        srtFeedLossCleared.delete(pid);
+        srtFeedLossTerminating.add(pid);
+        sendLog(pid, 'warn', `🔪 Cerrando sesión SRT anterior — FFmpeg PID ${childPid}`);
+        terminateForRecovery(child, waitForProcessDeath).then(exited => {
+          const current = ffmpegProcesses.get(pid) ?? ffmpegProcesses.get(Number(pid));
+          if (exited && (!current || current.process === child)) clearHlsSlugForPid(pid, 'sesión SRT terminada');
+        }).catch(err => {
+          sendLog(pid, 'error', `No se pudo cerrar FFmpeg PID ${childPid}: ${err.message}`);
+        }).finally(() => srtFeedLossTerminating.delete(pid));
       }
     } else if (srtFeedLossCleared.has(pid)) {
       srtFeedLossCleared.delete(pid);
@@ -5908,6 +5886,8 @@ app.post('/api/emit', async (req, res) => {
         sendLog(process_id, 'info', `ℹ️ Close tardío de FFmpeg viejo (pid ${ffmpegProcess.pid}) ignorado — un proceso nuevo ya tomó el slot`);
         return;
       }
+      // Before any asynchronous persistence/recovery, discard the last window.
+      clearHlsSlugForPid(process_id, 'FFmpeg cerrado');
       const runtime = processInfo ? Date.now() - processInfo.startTime : 0;
       const statusAtClose = emissionStatuses.get(process_id);
       const isManualStop =
@@ -6669,6 +6649,9 @@ app.post('/api/emit', async (req, res) => {
 
     // Manejar error del proceso
     ffmpegProcess.on('error', async (error) => {
+      const current = ffmpegProcesses.get(process_id);
+      if (current && current.process !== ffmpegProcess) return;
+      if (hasProcessExited(ffmpegProcess)) clearHlsSlugForPid(process_id, 'error FFmpeg');
       sendLog(process_id, 'error', `Error crítico de FFmpeg: ${error.message}`, { error: error.toString() });
       sendFailureNotification(process_id, 'server', `Error crítico del servidor: ${error.message}`);
       
@@ -7113,7 +7096,7 @@ app.post('/api/emit/stop', async (req, res) => {
       }
     }
 
-    if (processData && processData.process && !processData.process.killed) {
+    if (processData?.process && !hasProcessExited(processData.process)) {
       emissionStatuses.set(process_id, 'stopping');
       
       
@@ -7212,6 +7195,8 @@ app.post('/api/emit/stop', async (req, res) => {
             : `No se pudo confirmar la detención del PID heredado ${persistedPid}`
         );
       }
+      // No child in memory does not mean no old HLS exists on disk.
+      clearHlsSlugForPid(process_id, internal_refresh ? 'refresh sin proceso' : 'stop sin proceso');
       
       // Limpiar estado en DB por si quedó marcado como activo
       if (supabase) {
