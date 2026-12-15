@@ -30,6 +30,7 @@ import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redac
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
 import { shouldAutoStartFutvSrt } from './boot-source-priority.js';
+import { installCrashGuard } from './crash-guard.js';
 import { DISNEY8_SRT, disney8SrtConfig, disney8PeerId, disney8AutomaticStartAllowed } from './disney8-srt.js';
 import { clearHlsOutput, liveHlsWriters, hlsAvailabilityMiddleware } from './hls-output-lifecycle.js';
 import { startFiller as foxStartFiller, stopFillerAndWait as foxStopFillerAndWait, isFillerActive as foxIsFillerActive, isFillerSupported as foxIsFillerSupported } from './fox-filler.js';
@@ -2944,7 +2945,7 @@ const scrapeStreamUrlWithRetries = async (process_id, channelId, channelName) =>
 const waitForProcessDeath = (proc, timeoutMs = 1500) => {
   return new Promise((resolve) => {
     if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
-      return resolve();
+      return resolve(true);
     }
 
     let resolved = false;
@@ -2956,7 +2957,8 @@ const waitForProcessDeath = (proc, timeoutMs = 1500) => {
       clearInterval(pollTimer);
       clearTimeout(killTimer);
       clearTimeout(giveUpTimer);
-      resolve();
+      // Devuelve si la salida quedó confirmada (los llamadores de takeover dependen de esto).
+      resolve(proc.exitCode !== null || proc.signalCode !== null || (Boolean(proc.pid) && !isPidAlive(proc.pid)));
     };
 
     const pollTimer = setInterval(() => {
@@ -8945,6 +8947,12 @@ app.post('/api/always-on', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Un error suelto en una tarea de fondo no debe apagar todas las emisiones:
+// se registra con fecha y traza, y solo los errores de arranque cierran el servicio.
+installCrashGuard({
+  onRecord: (kind, error) => sendLog('system', 'error', `🧯 Error no capturado (${kind}): ${error?.message || error}`),
 });
 
 // Iniciar el servidor HTTP (que incluye WebSocket)

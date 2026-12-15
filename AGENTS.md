@@ -20,3 +20,5 @@
 
 - Disney 8 SRT configuration lives in disney8-srt.js and uses the generic single-FFmpeg ingest; its shared-output peer is guarded on automatic retries and manual starts retire the peer reservation, preventing competing writers after source changes.
 - Disney 8 SRT uses FFmpeg's byte-sized ffs option rather than the unsupported fc query parameter; keep its receive buffer below the flight window and preserve existing channels' transport settings.
+- Uncaught errors go through crash-guard.js: they are appended with timestamp and stack to a dedicated crash log and only startup-fatal codes exit, so one background failure cannot drop every channel or vanish from the logs.
+- waitForProcessDeath resolves to whether the exit was confirmed; shared-slug takeovers rely on that boolean, and service logs rotate with copytruncate because systemd keeps the files open.

@@ -258,7 +258,7 @@ cat > /etc/logrotate.d/${SERVICE_NAME} << EOF
     compress
     missingok
     notifempty
-    create 0640 root root
+    copytruncate
 }
 EOF
 ok "Logrotate configurado (7 días)"

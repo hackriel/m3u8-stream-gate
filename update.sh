@@ -68,6 +68,21 @@ npm run build
 echo "🧹 Limpiando dependencias de desarrollo..."
 npm prune --omit=dev
 
+echo "📋 Ajustando rotación de registros..."
+# copytruncate: el servicio mantiene abierto el archivo; sin esto, tras la rotación
+# diaria seguía escribiendo en un archivo ya borrado y los errores se perdían.
+cat > "/etc/logrotate.d/${SERVICE_NAME}" <<LOGROTATE
+/var/log/${SERVICE_NAME}*.log {
+    daily
+    rotate 7
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+}
+LOGROTATE
+
 echo "🔄 Reiniciando servicio..."
 systemctl daemon-reload
 
