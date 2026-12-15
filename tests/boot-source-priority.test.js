@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldAutoStartFutvSrt } from '../boot-source-priority.js';
+import { shouldAutoStartFutvSrt, shouldAutoStartSrt, DISNEY7_SRT_PRIORITY_IDS } from '../boot-source-priority.js';
 
 test('FUTV URL con always-on impide el autoarranque de FUTV SRT', () => {
   assert.equal(shouldAutoStartFutvSrt([
@@ -41,4 +41,11 @@ test('El autoarranque de FUTV SRT consulta la prioridad persistida antes de emit
   assert.ok(block.includes('shouldAutoStartFutvSrt'));
   assert.ok(block.includes(".in('id', [11, 17])"));
   assert.ok(block.indexOf('shouldAutoStartFutvSrt') < block.indexOf("process_id: '18'"));
+});
+
+test('Disney 7 SRT no se autoarranca si Disney 7 o RANDOM Disney 7 tienen always-on', () => {
+  assert.equal(shouldAutoStartSrt([{ id: 19, always_on: true }], DISNEY7_SRT_PRIORITY_IDS), false);
+  assert.equal(shouldAutoStartSrt([{ id: 0, always_on: true }], DISNEY7_SRT_PRIORITY_IDS), false);
+  assert.equal(shouldAutoStartSrt([{ id: 0, always_on: false }, { id: 19, always_on: false }], DISNEY7_SRT_PRIORITY_IDS), true);
+  assert.equal(shouldAutoStartSrt([{ id: 11, always_on: true }], DISNEY7_SRT_PRIORITY_IDS), true);
 });

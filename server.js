@@ -29,7 +29,7 @@ import { telecableInputArgs, classifyStreamFailure } from './streaming-transport
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
-import { shouldAutoStartFutvSrt } from './boot-source-priority.js';
+import { shouldAutoStartFutvSrt, shouldAutoStartSrt, DISNEY7_SRT_PRIORITY_IDS } from './boot-source-priority.js';
 import { installCrashGuard } from './crash-guard.js';
 import { DISNEY8_SRT, disney8SrtConfig, disney8PeerId, disney8AutomaticStartAllowed } from './disney8-srt.js';
 import { clearHlsOutput, liveHlsWriters, hlsAvailabilityMiddleware } from './hls-output-lifecycle.js';
@@ -9582,6 +9582,19 @@ server.listen(PORT, () => {
     try {
       const disneyRunning = ffmpegProcesses.get('16');
       if (disneyRunning?.process && !disneyRunning.process.killed) return;
+
+      const { data: disney7PriorityRows, error: disney7PriorityError } = await supabase
+        .from('emission_processes')
+        .select('id, always_on')
+        .in('id', DISNEY7_SRT_PRIORITY_IDS);
+      if (disney7PriorityError) {
+        sendLog('16', 'warn', `⚠️ DISNEY 7 SRT no se autoarranca: no se pudo verificar la fuente Disney 7 prioritaria (${disney7PriorityError.message})`);
+        return;
+      }
+      if (!shouldAutoStartSrt(disney7PriorityRows || [], DISNEY7_SRT_PRIORITY_IDS)) {
+        sendLog('16', 'info', '⏭️ DISNEY 7 SRT no se autoarranca: Disney 7 URL tiene prioridad con Encendido siempre');
+        return;
+      }
 
       sendLog('16', 'info', '🚀 Auto-arranque DISNEY 7 SRT al iniciar servidor...');
       await fetch(`http://localhost:${PORT}/api/emit`, {
