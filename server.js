@@ -31,6 +31,7 @@ import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8Tdm
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
 import { shouldAutoStartFutvSrt, shouldAutoStartSrt, DISNEY7_SRT_PRIORITY_IDS } from './boot-source-priority.js';
 import { installCrashGuard } from './crash-guard.js';
+import { REFRESH_HOURS_CR, REFRESH_LABEL, isRefreshWindow } from './refresh-schedule.js';
 import { DISNEY8_SRT, disney8SrtConfig, disney8PeerId, disney8AutomaticStartAllowed } from './disney8-srt.js';
 import { clearHlsOutput, liveHlsWriters, hlsAvailabilityMiddleware } from './hls-output-lifecycle.js';
 import { startFiller as foxStartFiller, stopFillerAndWait as foxStopFillerAndWait, isFillerActive as foxIsFillerActive, isFillerSupported as foxIsFillerSupported } from './fox-filler.js';
@@ -869,6 +870,25 @@ const setFoxSourceMode = (pid, mode) => {
     }
   } catch (_) {}
   return persisted;
+};
+// Disney 7/8 en Telecable no tienen canal fijo: sin un canal elegido no hay
+// nada que reintentar, y cada intento solo hace parpadear el estado del tab.
+const telecableChannelUnknown = (pid) => {
+  const key = String(pid);
+  return isTelecableMode(key)
+    && !TELECABLE_CHANNEL_MATCHERS[key]
+    && !telecableState.get(key)?.contentId
+    && !TELECABLE_CONTENT_MAP[key];
+};
+const telecableUnknownWarned = new Set();
+const skipUnknownTelecable = (pid) => {
+  const key = String(pid);
+  if (!telecableChannelUnknown(key)) { telecableUnknownWarned.delete(key); return false; }
+  if (!telecableUnknownWarned.has(key)) {
+    telecableUnknownWarned.add(key);
+    sendLog(key, 'warn', '⏸️ Encendido siempre en pausa: no hay canal de Telecable elegido. Elegí el canal y presioná Emitir.');
+  }
+  return true;
 };
 const isTelecableMode = (pid) =>
   TELECABLE_PROCESSES.has(String(pid)) && getFoxSourceMode(pid) === 'telecable';
@@ -7084,7 +7104,7 @@ app.post('/api/emit/stop', async (req, res) => {
     const { process_id: rawProcessId = '0', internal_refresh = false } = req.body;
     const process_id = String(rawProcessId);
     const numericProcessId = parseInt(process_id);
-    sendLog(process_id, 'info', internal_refresh ? `Detención interna (refresh 10h)` : `Solicitada detención de emisión`);
+    sendLog(process_id, 'info', internal_refresh ? `Detención interna (refresh programado)` : `Solicitada detención de emisión`);
     markProcessManuallyStopped(process_id);
 
 
@@ -9120,6 +9140,7 @@ server.listen(PORT, () => {
           // FUTV ALTERNO (17) sí se relanza si tiene player_url guardada (re-scrape fresco).
           // TELETICA SRT (21), FOX+ SRT (22) y FOX SRT (23) son SRT-ingest desde Pi5: se relanzan abajo.
           if (pid === '12' || pid === '16' || pid === '18') continue;
+          if (skipUnknownTelecable(pid)) continue;
 
           // Si el usuario ya arrancó manualmente este canal mientras esperábamos
           // los 8s de gracia, NO disparar el relaunch: mataría el FFmpeg recién
@@ -9232,16 +9253,16 @@ server.listen(PORT, () => {
       }
     }, 8000);
 
-    // ====== AUTO-REFRESH HORARIO FIJO: reinicia canales always_on a las 00:00 y 05:00 hora Costa Rica ======
+    // ====== AUTO-REFRESH HORARIO FIJO: reinicia canales always_on una vez al día (hora en refresh-schedule.js) ======
     // Solo afecta filas con always_on=true Y is_emitting=true (no relanza canales que el usuario apagó).
     // Usamos last_refresh_at como guard para no disparar dos veces en la misma ventana horaria (60 min).
-    const REFRESH_HOURS_CR = [3]; // 3:00 AM hora Costa Rica (1 sola ventana diaria)
+    // Hora del refresco: refresh-schedule.js (1 sola ventana diaria, hora Costa Rica).
     const REFRESH_GUARD_MS = 60 * 60 * 1000; // no re-disparar dentro de la misma hora
     setInterval(async () => {
       try {
         const { hour: crHour, minute: crMinute } = getCostaRicaHour();
         // Solo actuar en los primeros 5 minutos de la hora objetivo
-        if (!REFRESH_HOURS_CR.includes(crHour) || crMinute >= 5) return;
+        if (!isRefreshWindow(crHour, crMinute)) return;
 
         const { data: rows } = await supabase
           .from('emission_processes')
@@ -9280,7 +9301,7 @@ server.listen(PORT, () => {
             // Asegurar que el HLS quede vacío (el stop ya lo intenta, pero
             // re-confirmamos por si quedó algún segmento por race condition).
             await new Promise(r => setTimeout(r, 1500));
-            clearHlsSlugForPid(pid, 'refresh 3AM');
+            clearHlsSlugForPid(pid, 'refresh programado');
             // Pausa de 3 min para que XUI/Odin detecten el 404 y conmuten
             // a su URL de backup. Durante este tiempo NO servimos HLS.
             sendLog(pid, 'info', `⏸️ Canal apagado, esperando 3 min antes de relanzar (backup activo en XUI/Odin)...`);
@@ -9298,7 +9319,7 @@ server.listen(PORT, () => {
               const { channelId, channelName } = getRecoveryChannelConfig(pid);
               // TELETICA URL (13) en modo OFICIAL: NO scrapear, relanzar con Bradmax.
               if (pid === '13' && getTeleticaSourceMode('13') === 'official') {
-                sendLog('13', 'info', `🔄 Refresh 3:00 CR: Teletica en modo OFICIAL, relanzando con Bradmax CDN (sin scraping)...`);
+                sendLog('13', 'info', `🔄 Refresh ${REFRESH_LABEL} CR: Teletica en modo OFICIAL, relanzando con Bradmax CDN (sin scraping)...`);
                 await fetch(`http://localhost:${PORT}/api/emit`, {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
@@ -9319,7 +9340,7 @@ server.listen(PORT, () => {
               if (!channelId) {
                 sendLog('17', 'error', `❌ Refresh 17: player_url inválida o ausente, omitiendo`);
               } else {
-                sendLog('17', 'info', `🔄 Refresh 3:00 CR: re-scrapeando FUTV ALTERNO con player_url guardada...`);
+                sendLog('17', 'info', `🔄 Refresh ${REFRESH_LABEL} CR: re-scrapeando FUTV ALTERNO con player_url guardada...`);
                 await autoRecoverChannel('17', channelId, 'FUTV ALTERNO');
               }
             } else if (pid === '26') {
@@ -9329,7 +9350,7 @@ server.listen(PORT, () => {
               if (!channelId) {
                 sendLog('26', 'error', `❌ Refresh 26: player_url inválida o ausente, omitiendo`);
               } else {
-                sendLog('26', 'info', `🔄 Refresh 3:00 CR: re-scrapeando FOX+ ALTERNO con player_url guardada...`);
+                sendLog('26', 'info', `🔄 Refresh ${REFRESH_LABEL} CR: re-scrapeando FOX+ ALTERNO con player_url guardada...`);
                 await autoRecoverChannel('26', channelId, 'FOX+ ALTERNO');
               }
             } else {
@@ -9430,13 +9451,14 @@ server.listen(PORT, () => {
       .single();
 
     if (!row || !row.always_on) return;
+    if (skipUnknownTelecable(PID)) return;
     // Persisted optimistic flags can outlive a failed scrape. Only an actual
     // child, active recovery or queued job proves this server is attempting it.
     const currentChild = ffmpegProcesses.get(PID)?.process || ffmpegProcesses.get(PID_NUM)?.process;
     if (recoveryWorkExists(currentChild, autoRecoveryInProgress.get(PID), recoveryQueue.some(job => job.processId === String(PID)))) return;
 
     // El bloqueo horario 1-5 AM solo aplica a canales con descanso nocturno.
-    // Antes bloqueaba a TODOS, así que si el refresh de las 3 AM fallaba nadie
+    // Antes bloqueaba a TODOS, así que si el refresh programado fallaba nadie
     // rescataba el canal hasta las 5 AM.
     if (row.night_rest) {
       const { hour: crHour } = getCostaRicaHour();
@@ -9534,21 +9556,38 @@ server.listen(PORT, () => {
       failure_details: null,
     }).eq('id', PID_NUM);
 
+    let relaunchError = null;
     try {
-      await fetch(`http://localhost:${PORT}/api/emit`, {
+      const relaunchResp = await fetch(`http://localhost:${PORT}/api/emit`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      // 409 = otra fuente tiene la salida compartida: no es un fallo.
+      if (!relaunchResp.ok) relaunchError = relaunchResp.status === 409 ? 'peer' : `HTTP ${relaunchResp.status}`;
     } catch (e) {
-      sendLog(PID, 'error', `❌ Watchdog always-on: error al relanzar: ${e.message}`);
+      relaunchError = e.message;
+    }
+    if (relaunchError) {
+      const peerHoldsOutput = relaunchError === 'peer';
+      if (!peerHoldsOutput) sendLog(PID, 'error', `❌ Watchdog always-on: error al relanzar: ${relaunchError}`);
+      // El intento no arrancó: no dejar el tab marcado como emitiendo.
+      const child = ffmpegProcesses.get(PID)?.process || ffmpegProcesses.get(PID_NUM)?.process;
+      if (!child || hasProcessExited(child)) {
+        await supabase.from('emission_processes').update({
+          emit_status: peerHoldsOutput ? 'idle' : 'error',
+          is_emitting: false,
+          is_active: false,
+          emit_msg: peerHoldsOutput ? '' : 'No se pudo relanzar automáticamente',
+        }).eq('id', PID_NUM);
+      }
     }
   };
 
   setInterval(async () => {
     // Lista dinámica: TODOS los canales con always_on=true en BD, no solo un
     // set fijo. Antes, canales como 11/13/14/17/27/28 quedaban muertos si el
-    // refresh de las 3 AM o el recovery fallaban.
+    // refresh programado o el recovery fallaban.
     let pids = ALWAYS_ON_WATCHDOG_IDS;
     try {
       if (supabase) {

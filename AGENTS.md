@@ -23,3 +23,5 @@
 - Uncaught errors go through crash-guard.js: they are appended with timestamp and stack to a dedicated crash log and only startup-fatal codes exit, so one background failure cannot drop every channel or vanish from the logs.
 - waitForProcessDeath resolves to whether the exit was confirmed; shared-slug takeovers rely on that boolean, and service logs rotate with copytruncate because systemd keeps the files open.
 - Disney 7 SRT (16) follows the same boot rule as FUTV SRT: it does not auto-start when a URL source sharing its output (0 or 19) holds an always_on reservation.
+- The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time) and server.js only consumes it, so the schedule changes in one tested place.
+- Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the optimistic emitting flag when the relaunch request fails, so idle tabs never flicker through doomed attempts.
