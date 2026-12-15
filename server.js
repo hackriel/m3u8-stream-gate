@@ -1051,6 +1051,12 @@ async function telecableLoginAndResolve(processId, contentIdOverride = null, qua
   };
   telecableState.set(pid, state);
   telecableFailureCount.set(pid, 0);
+  // Guardar en disco el canal resuelto: sin esto, tras un reinicio del servicio
+  // los pids sin matcher fijo (Disney 7/8) quedaban sin content-id y el
+  // auto-recovery fallaba indefinidamente.
+  if (contentId && !TELECABLE_CHANNEL_MATCHERS[pid] && getPersistedTelecableContentId(pid) !== contentId) {
+    persistTelecableField(pid, 'contentId', contentId);
+  }
   return state;
 }
 
@@ -2631,12 +2637,16 @@ setInterval(async () => {
   try {
     await Promise.all([
       ...runningIds.map((processId) =>
-        supabase.rpc('increment_active_time', { process_id: processId }).catch((err) => {
+        supabase.rpc('increment_active_time', { process_id: processId }).then(({ error }) => {
+          if (error) console.error(`Error incrementando active_time para ${processId}:`, error.message);
+        }, (err) => {
           console.error(`Error incrementando active_time para ${processId}:`, err.message);
         })
       ),
       ...erroredIds.map((processId) =>
-        supabase.rpc('increment_down_time', { process_id: processId }).catch((err) => {
+        supabase.rpc('increment_down_time', { process_id: processId }).then(({ error }) => {
+          if (error) console.error(`Error incrementando down_time para ${processId}:`, error.message);
+        }, (err) => {
           console.error(`Error incrementando down_time para ${processId}:`, err.message);
         })
       ),
