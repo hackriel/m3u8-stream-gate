@@ -55,7 +55,7 @@ const CANAL13_DEFAULT_CONTENT_ID = 'SINART13';
 
 // Procesos que usan la cuenta TDMax 'pi' (info@media.cr) en vez de la principal.
 // Debe coincidir con PI_ACCOUNT_PROCESSES en server.js.
-const PI_ACCOUNT_PROCESSES = new Set<number>([4, 10, 11, 14, 15, 17, 24, 25, 26]);
+const PI_ACCOUNT_PROCESSES = new Set<number>([4, 10, 11, 13, 14, 15, 17, 24, 25, 26]);
 
 const DISNEY8_DEFAULT_TDMAX_CHANNEL_ID = '641cba02e4b068d89b2344e3';
 const DISNEY8_TDMAX_CHANNELS = [
