@@ -4738,6 +4738,10 @@ app.post('/api/emit', async (req, res) => {
       } catch (err) {
         sendLog(process_id, 'warn', `⚠️ Variant Pinning falló (${err.message}) — usando URL master original`);
       }
+    } else if (isTelecableSource) {
+      // Telecable en canales scrapeados (FOX, FOX+, FUTV, Teletica...): mismo camino
+      // que Canal 8, sin fijar programa con -map 0:p:N.
+      sendLog(process_id, 'info', `📺 Telecable: master directo, igual que Canal 8`);
     } else if (needsTdmaxLikePinning) {
       // Canales scrapeados (NO proxy): mantener master playlist vivo (token de 1min necesita renovación del CDN)
       // pero sí identificar el programa 720p para forzarlo con -map
