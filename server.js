@@ -25,7 +25,7 @@ import { createLaboratory } from './laboratory.js';
 import { trackedProcessIds } from './process-telemetry.js';
 import { playlistOutputKbps } from './output-bitrate.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from './channel-life-rules.js';
-import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed } from './streaming-transport.js';
+import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed } from './streaming-transport.js';
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
@@ -4546,7 +4546,7 @@ app.post('/api/emit', async (req, res) => {
     // Si viene un User-Agent custom desde el M3U, tiene prioridad absoluta.
     const sessionUserAgent = customUserAgent
       ? customUserAgent
-          : (isCanal6UrlProcess
+          : ((isCanal6UrlProcess && !isTelecableSource)
           ? 'VLC/3.0.20 LibVLC/3.0.20'
           : isProxyScrapedSource
           ? pickRandomUserAgent()
@@ -4611,7 +4611,10 @@ app.post('/api/emit', async (req, res) => {
     const isManualUrlProcess = isManualProcess;
     let hlsProgramIndex = -1; // -1 = sin forzar programa específico
 
-    if (isCanal6UrlProcess) {
+    if (isCanal6UrlProcess && isTelecableSource) {
+      // Mismo camino que Canal 8: master completo y selección automática de FFmpeg.
+      sendLog(process_id, 'info', `📺 Canal 6 URL (Telecable): master directo, igual que Canal 8`);
+    } else if (isCanal6UrlProcess) {
       try {
         const { allVariants } = await resolveBestHLSVariant(inputSourceUrl, {
           targetBandwidth: 0,
@@ -4830,8 +4833,16 @@ app.post('/api/emit', async (req, res) => {
     // Saneo de timestamps para evitar audio repetido / saltos hacia atrás
     // y reloads del player por EXT-X-DISCONTINUITY.
     // Canal 6 URL (15) requiere el mismo saneo que los scrapeados, pero con salida 30fps.
-    const isHlsTimestampFix = ['1', '3', '4', '5', '11', '13', '14', '15', '17', '18', '24', '25'].includes(String(process_id))
-      || (process_id === '10' && getDisney8SourceMode() === 'tdmax');
+    // Telecable queda fuera: Canal 8, Canal 2 y Disney 7 arrancan en segundos sin
+    // este saneo, y con él Canal 6/FOX/FOX+/Teletica retenían el video sin emitir.
+    const isHlsTimestampFix = timestampFixAllowed({
+      listedProcess: ['1', '3', '4', '5', '11', '13', '14', '15', '17', '18', '24', '25'].includes(String(process_id))
+        || (process_id === '10' && getDisney8SourceMode() === 'tdmax'),
+      telecableSource: isTelecableSource,
+    });
+    if (isTelecableSource) {
+      sendLog(process_id, 'info', `🧭 Telecable: lectura igual a Canal 8 (sin corrección extra de tiempos)`);
+    }
     const fflags = isHlsTimestampFix
       ? '+genpts+discardcorrupt+igndts'
       : (isUnivisionLikeSource || isAkamaiSource) ? '+genpts+discardcorrupt' : '+genpts';
@@ -6937,6 +6948,13 @@ app.post('/api/emit/files', upload.array('files', 10), async (req, res) => {
     // Ejecutar ffmpeg
     // Los canales 15/24/25 en modo TDMax se lanzan con `-http_proxy` hacia
     // el tinyproxy del Pi5. En modo Telecable salen directo por la IP del VPS.
+    // Si se presionó Detener mientras el canal aún se preparaba, no lanzar FFmpeg:
+    // quedaba una señal viva que el panel mostraba como detenida.
+    if (isProcessManuallyStopped(process_id)) {
+      emissionStatuses.set(process_id, 'idle');
+      sendLog(process_id, 'info', `🛑 Arranque cancelado: se presionó Detener mientras el canal se preparaba`);
+      return res.status(409).json({ error: 'Arranque cancelado por detención manual', cancelled: true });
+    }
     const [spawnCmd, spawnArgs] = wrapFfmpegSpawn(process_id, ffmpegArgs);
     if (isViaCrTunnel(process_id)) {
       sendLog(process_id, 'info', `🇨🇷 Saliendo vía túnel WireGuard CR (Pi5) — http_proxy ${LOCAL_PROXY_URL}`);

@@ -12,6 +12,12 @@ export function legacyProxyPathAllowed({ proxyProcess, telecableMode }) {
   return Boolean(proxyProcess && !telecableMode);
 }
 
+// The extra timestamp repair (+igndts, -async 1) is for TDMax-style sources.
+// Telecable channels read like Canal 8, which starts without it.
+export function timestampFixAllowed({ listedProcess, telecableSource }) {
+  return Boolean(listedProcess && !telecableSource);
+}
+
 export function classifyStreamFailure(text) {
   if (/error writing|av_interleaved_write_frame|broken pipe|error opening output|failed to update header/i.test(text)) return 'output';
   if (/HTTP error|failed to reload playlist|error when loading|error in the pull function|end of file|\bEOF\b/i.test(text)) return 'input';

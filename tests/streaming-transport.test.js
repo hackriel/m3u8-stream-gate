@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed } from '../streaming-transport.js';
+import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed } from '../streaming-transport.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from '../channel-life-rules.js';
 test('Telecable never reconnects segment EOF or streamed byte offsets', () => {
   const args = telecableInputArgs();
@@ -33,4 +33,8 @@ test('Laboratory recommendations only target running FUTV or FOX and 120 seconds
   assert.equal(labSuggestion({ slug: 'futv', running: false, q: 33 }), null);
   assert.equal(compressionFinding(18, 'Normal'), null);
   assert.equal(compressionFinding(33, 'Normal').level, 'warn');
+});test('Telecable sources skip the extra timestamp repair that other listed channels keep', () => {
+  assert.equal(timestampFixAllowed({ listedProcess: true, telecableSource: true }), false);
+  assert.equal(timestampFixAllowed({ listedProcess: true, telecableSource: false }), true);
+  assert.equal(timestampFixAllowed({ listedProcess: false, telecableSource: false }), false);
 });

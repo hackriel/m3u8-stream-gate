@@ -21,10 +21,12 @@
 
 - Disney 8 SRT configuration lives in disney8-srt.js and uses the generic single-FFmpeg ingest; its shared-output peer is guarded on automatic retries and manual starts retire the peer reservation, preventing competing writers after source changes.
 - Disney 8 SRT uses FFmpeg's byte-sized ffs option rather than the unsupported fc query parameter; keep its receive buffer below the flight window and preserve existing channels' transport settings.
-- Uncaught errors go through crash-guard.js: they are appended with timestamp and stack to a dedicated crash log and only startup-fatal codes exit, so one background failure cannot drop every channel or vanish from the logs.
+- Uncaught errors go through crash-guard.js: logged with stack to a dedicated crash log, and only startup-fatal codes exit, so one failure cannot drop every channel.
 - waitForProcessDeath resolves to whether the exit was confirmed; shared-slug takeovers rely on that boolean, and service logs rotate with copytruncate because systemd keeps the files open.
 - Disney 7 SRT (16) follows the same boot rule as FUTV SRT: it does not auto-start when a URL source sharing its output (0 or 19) holds an always_on reservation.
-- The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time) and server.js only consumes it, so the schedule changes in one tested place.
-- Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the optimistic emitting flag when the relaunch request fails, so idle tabs never flicker through doomed attempts.
+- The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time); server.js only consumes it.
+- Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the emitting flag when the relaunch fails, so idle tabs never flicker.
 - TDMax account routing stays aligned between server.js and the panel; TELETICA URL (13) uses the info account for local scraping and edge fallback, like Teletica (4) and Disney 8 (10).
-- Telecable reception diagnostics are read-only CJS scripts run on the VPS; playlist and fMP4 parsing lives in telecable-inspect.cjs with tests, and output is redacted, so findings can be pasted into chat without leaking signatures.
+- Telecable diagnostics are read-only CJS scripts for the VPS; parsing lives in telecable-inspect.cjs with tests and output is redacted, so it can be pasted into chat.
+- Telecable sources read like Canal 8 on every channel (no extra timestamp repair), since the repair withheld the first frame.
+- /api/emit rechecks the manual-stop flag right before spawning, so Stop during preparation leaves no live process.
