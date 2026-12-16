@@ -56,6 +56,7 @@ describe('telecable-inspect', () => {
     expect(verdict({ video: ok, audio: ok, avOffsetS: 31, ffmpeg: { frames: 0 } }).code).toBe('desfase_av');
     expect(verdict({ video: { ...ok, samples: 0 }, audio: ok }).code).toBe('video_vacio');
     expect(verdict({ video: ok, audio: ok, avOffsetS: 0, ffmpeg: { frames: 0, videoOnlyFrames: 0, audioOnlyOk: false } }).code).toBe('lectura_local');
+    expect(verdict({ video: ok, audio: ok, avOffsetS: 0, ffmpeg: { frames: 0, plainFrames: 500 } }).code).toBe('ajuste_lectura');
     expect(verdict({ httpError: 'master HTTP 403' }).code).toBe('rechazo');
   });
 

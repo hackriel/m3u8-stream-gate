@@ -8,7 +8,7 @@
 //   sudo node diag-telecable-compare.cjs FOX TELETICA7   # canales elegidos
 //   node diag-telecable-compare.cjs --url <master.m3u8>  # cualquier HLS (sin login)
 //
-// Duración: ~1 minuto por canal. Las credenciales se leen del servicio.
+// Duración: ~1 minuto por canal (unos 6 minutos en total). Las credenciales se leen del servicio.
 
 const { spawn, execSync } = require('child_process');
 const T = require('./telecable-inspect.cjs');
@@ -19,14 +19,20 @@ const CAPS_PL = 'adaptive,webvtt,fmp4,vast,clientvast,alerts,carousel,lowlatency
 const UA = 'TPlay_iOS/20260122134025 CFNetwork/3860.600.12 Darwin/25.5.0';
 const PLAYER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36';
 const QUALITY = parseInt(process.env.DIAG_QUALITY || '40', 10);
-const TEST_SECONDS = parseInt(process.env.DIAG_SECONDS || '25', 10);
-const DEFAULT_CHANNELS = ['MULTIMEDIOS', 'REPRETEL6', 'FOX', 'FOXPLUS', 'TELETICA7'];
+const TEST_SECONDS = parseInt(process.env.DIAG_SECONDS || '20', 10);
+const DEFAULT_CHANNELS = ['MULTIMEDIOS', 'CDR', 'REPRETEL6', 'FOX', 'FOXPLUS', 'TELETICA7'];
 const SERVICE = process.env.SERVICE_NAME || 'm3u8-emitter';
 
 const argv = process.argv.slice(2);
 const urlIdx = argv.indexOf('--url');
 const directUrl = urlIdx >= 0 ? argv[urlIdx + 1] : null;
 const channels = directUrl ? ['URL'] : (argv.filter(a => !a.startsWith('--')).length ? argv.filter(a => !a.startsWith('--')) : DEFAULT_CHANNELS);
+
+// -async solo existe en FFmpeg anterior a la versión 5 (el VPS usa 4.4).
+const FFMPEG_MAJOR = (() => {
+  try { return parseInt((execSync('ffmpeg -version', { encoding: 'utf8' }).match(/ffmpeg version n?(\d+)/) || [])[1] || '0', 10); } catch (_) { return 0; }
+})();
+const TS_FIX_OUTPUT = ['-avoid_negative_ts', 'make_zero', ...(FFMPEG_MAJOR > 0 && FFMPEG_MAJOR < 5 ? ['-async', '1'] : [])];
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const log = (s = '') => console.log(T.redact(s));
@@ -97,10 +103,10 @@ async function inspectRendition(label, playlistUrl) {
   return out;
 }
 
-function runFfmpeg(url, extraInput, maps) {
+function runFfmpeg(url, extraInput, maps, outputOpts = []) {
   return new Promise(resolve => {
     const args = ['-hide_banner', '-nostdin', '-loglevel', 'info', '-rw_timeout', '15000000', '-user_agent', PLAYER_UA,
-      ...extraInput, '-i', url, ...maps, '-t', String(TEST_SECONDS), '-f', 'null', '-'];
+      ...extraInput, '-i', url, ...maps, ...outputOpts, '-t', String(TEST_SECONDS), '-f', 'null', '-'];
     const t0 = Date.now();
     const proc = spawn('ffmpeg', args);
     let firstMs = null; let frames = 0; let audioTime = false; let moov = 0; const errors = [];
@@ -155,24 +161,26 @@ async function diagnose(id, url) {
   }
   if (m.httpError) return m;
 
-  log(`   FFmpeg ${TEST_SECONDS}s (video+audio, lectura igual a producción)...`);
-  const prod = await runFfmpeg(url, ['-fflags', '+genpts+discardcorrupt+igndts', '-analyzeduration', '3000000', '-probesize', '2000000'], ['-map', '0:v:0?', '-map', '0:a:0?']);
+  // A = ajustes de FOX/FOX+/Teletica/Canal 6; B = ajustes de Canal 8/Canal 2.
+  log(`   FFmpeg ${TEST_SECONDS}s con ajustes de FOX/Teletica/Canal 6...`);
+  const prod = await runFfmpeg(url, ['-fflags', '+genpts+discardcorrupt+igndts', '-analyzeduration', '3000000', '-probesize', '2000000'], ['-map', '0:v:0?', '-map', '0:a:0?'], TS_FIX_OUTPUT);
   m.ffmpeg = { frames: prod.frames, firstMs: prod.firstMs, moov: prod.moov, errors: prod.errors };
   log(`      imágenes=${prod.frames} primera=${prod.firstMs == null ? 'NUNCA' : (prod.firstMs / 1000).toFixed(1) + 's'} avisos-MOOV=${prod.moov}`);
   for (const e of prod.errors) log(`      ⚠️ ${e}`);
-  if (prod.frames === 0) {
-    log(`   FFmpeg ${TEST_SECONDS}s (lectura simple)...`);
-    const plain = await runFfmpeg(url, [], ['-map', '0:v:0?', '-map', '0:a:0?']);
-    m.ffmpeg.plainFrames = plain.frames;
-    log(`      imágenes=${plain.frames}`);
+  log(`   FFmpeg ${TEST_SECONDS}s con ajustes de Canal 8...`);
+  const plain = await runFfmpeg(url, ['-fflags', '+genpts', '-analyzeduration', '3000000', '-probesize', '2000000'], ['-map', '0:v:0?', '-map', '0:a:0?'], []);
+  m.ffmpeg.plainFrames = plain.frames;
+  log(`      imágenes=${plain.frames} primera=${plain.firstMs == null ? 'NUNCA' : (plain.firstMs / 1000).toFixed(1) + 's'}`);
+  for (const e of plain.errors) log(`      ⚠️ ${e}`);
+  if (prod.frames === 0 && plain.frames === 0) {
     log(`   FFmpeg ${TEST_SECONDS}s (solo video)...`);
-    const v = await runFfmpeg(url, [], ['-map', '0:v:0']);
+    const v = await runFfmpeg(url, [], ['-map', '0:v:0'], []);
     m.ffmpeg.videoOnlyFrames = v.frames;
     log(`      imágenes=${v.frames}`);
     log(`   FFmpeg ${TEST_SECONDS}s (solo audio)...`);
-    const a = await runFfmpeg(url, [], ['-map', '0:a:0']);
-    m.ffmpeg.audioOnlyOk = a.progressed;
-    log(`      audio=${a.progressed ? 'llega' : 'NO llega'}`);
+    const au = await runFfmpeg(url, [], ['-map', '0:a:0'], []);
+    m.ffmpeg.audioOnlyOk = au.progressed;
+    log(`      audio=${au.progressed ? 'llega' : 'NO llega'}`);
   }
   return m;
 }
@@ -197,7 +205,7 @@ async function diagnose(id, url) {
   log('\n════════ RESUMEN ════════');
   for (const m of results) {
     const v = T.verdict(m);
-    const ff = m.ffmpeg ? `imágenes=${m.ffmpeg.frames}` : 'sin prueba FFmpeg';
+    const ff = m.ffmpeg ? `imágenes A=${m.ffmpeg.frames} B=${m.ffmpeg.plainFrames}` : 'sin prueba FFmpeg';
     const off = m.avOffsetS != null ? ` desfase=${m.avOffsetS.toFixed(1)}s` : '';
     log(`${v.code === 'ok' ? '✅' : '❌'} ${m.id.padEnd(12)} ${ff}${off}${m.parallelLimit ? ` límite-simultáneos=${m.parallelLimit}` : ''} → ${v.text}`);
   }

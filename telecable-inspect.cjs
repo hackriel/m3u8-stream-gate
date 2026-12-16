@@ -121,6 +121,7 @@ function verdict(m) {
     return { code: 'desfase_av', text: `Audio y video llegan desfasados ${Math.abs(m.avOffsetS).toFixed(1)}s (${who}): FFmpeg espera al atrasado y no arranca` };
   }
   if (m.video && m.video.lagS != null && m.video.lagS > 60) return { code: 'lista_congelada', text: `La lista de video está detenida hace ${Math.round(m.video.lagS)}s` };
+  if (m.ffmpeg && m.ffmpeg.frames === 0 && m.ffmpeg.plainFrames > 0) return { code: 'ajuste_lectura', text: 'Con los ajustes de Canal 8 sí arranca y con los de este canal no: la causa es nuestro ajuste de lectura' };
   if (m.ffmpeg && m.ffmpeg.frames === 0) {
     if (m.ffmpeg.videoOnlyFrames > 0 && !m.ffmpeg.audioOnlyOk) return { code: 'audio_no_llega', text: 'El video llega pero el audio no: FFmpeg no arranca sin audio' };
     if (m.ffmpeg.audioOnlyOk && !m.ffmpeg.videoOnlyFrames) return { code: 'video_no_llega', text: 'El audio llega pero el video no' };
