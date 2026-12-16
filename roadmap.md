@@ -51,3 +51,5 @@
 - [x] Añadir y validar con muestra local prueba no HD de 1000 kbps sin reintroducir los perfiles SD/Intermedio retirados en producción.
 - [x] Disney 8 RTMP: colchón de entrada HLS para que descargas lentas no pausen la salida (prueba local: pausa 4.5s → <2s).
 - [ ] Telemetría panel: Q promedio/p95 15min, colores Q, resolución real en tarjeta, bitrate promedio 15min con aviso >1600k (pendiente confirmación)
+
+- [ ] Telecable sin primer frame (FOX, FOX+, Teletica, Canal 6 intermitente): espera el resultado de `sudo node diag-telecable-compare.cjs` ejecutado en el VPS para decidir la corrección de lectura.

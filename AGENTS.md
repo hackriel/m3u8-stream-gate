@@ -27,3 +27,4 @@
 - The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time) and server.js only consumes it, so the schedule changes in one tested place.
 - Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the optimistic emitting flag when the relaunch request fails, so idle tabs never flicker through doomed attempts.
 - TDMax account routing stays aligned between server.js and the panel; TELETICA URL (13) uses the info account for local scraping and edge fallback, like Teletica (4) and Disney 8 (10).
+- Telecable reception diagnostics are read-only CJS scripts run on the VPS; playlist and fMP4 parsing lives in telecable-inspect.cjs with tests, and output is redacted, so findings can be pasted into chat without leaking signatures.
