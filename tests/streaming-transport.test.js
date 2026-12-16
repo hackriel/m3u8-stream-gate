@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { telecableInputArgs, classifyStreamFailure } from '../streaming-transport.js';
+import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed } from '../streaming-transport.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from '../channel-life-rules.js';
 test('Telecable never reconnects segment EOF or streamed byte offsets', () => {
   const args = telecableInputArgs();
@@ -8,6 +8,15 @@ test('Telecable never reconnects segment EOF or streamed byte offsets', () => {
   assert.equal(args.includes('-reconnect_streamed'), false);
   assert.equal(args[args.indexOf('-rw_timeout') + 1], '15000000');
   assert.equal(args[args.indexOf('-reconnect_on_http_error') + 1], '5xx');
+});
+test('Telecable skips the legacy same-URL/Pi5 quick retry', () => {
+  assert.equal(quickRetryAllowed({ hasRecoveryChannel: true, quickRetryDisabled: false, telecableMode: true }), false);
+  assert.equal(legacyProxyPathAllowed({ proxyProcess: true, telecableMode: true }), false);
+});
+test('TDMax proxy channels keep quick retry when it is enabled', () => {
+  assert.equal(quickRetryAllowed({ hasRecoveryChannel: true, quickRetryDisabled: false, telecableMode: false }), true);
+  assert.equal(quickRetryAllowed({ hasRecoveryChannel: true, quickRetryDisabled: true, telecableMode: false }), false);
+  assert.equal(legacyProxyPathAllowed({ proxyProcess: true, telecableMode: false }), true);
 });
 test('Input EOF and output write failures are different causes', () => {
   assert.equal(classifyStreamFailure('CDN EOF'), 'input');

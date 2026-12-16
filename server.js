@@ -25,7 +25,7 @@ import { createLaboratory } from './laboratory.js';
 import { trackedProcessIds } from './process-telemetry.js';
 import { playlistOutputKbps } from './output-bitrate.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from './channel-life-rules.js';
-import { telecableInputArgs, classifyStreamFailure } from './streaming-transport.js';
+import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed } from './streaming-transport.js';
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
@@ -3631,6 +3631,12 @@ app.post('/api/local-scrape', async (req, res) => {
     if (!channel_id) {
       return res.status(400).json({ success: false, error: 'Falta channel_id' });
     }
+    if (process_id !== undefined && isTelecableMode(process_id)) {
+      return res.status(409).json({
+        success: false,
+        error: 'El canal está en modo Telecable: el scraping TDMax/Pi5 está desactivado; renová la URL desde Telecable.',
+      });
+    }
 
     // Rate-limit por channel_id
     const now = Date.now();
@@ -5777,7 +5783,10 @@ app.post('/api/emit', async (req, res) => {
 
       // ── Logging quirúrgico Tigo: clasificar micro-cortes silenciosos ──
       // Detectamos eventos que NO matan FFmpeg pero causan gaps de 2-3s en TV.
-      if (PROXY_PROCESSES.has(String(process_id))) {
+      if (legacyProxyPathAllowed({
+        proxyProcess: PROXY_PROCESSES.has(String(process_id)),
+        telecableMode: isTelecableMode(process_id),
+      })) {
         if (/HTTP error 404/.test(output) && /\.ts/.test(output)) {
           sendLog(process_id, 'info', `🔄 CDN rotó sesión (404 segmento) — playlist se recargará`);
         } else if (/HTTP error 403/.test(output)) {
@@ -6247,12 +6256,18 @@ app.post('/api/emit', async (req, res) => {
         // MEJORA #2: Retry con misma URL antes de recovery completo
         // Para canales scrapeados (1-6, 8, 9), intentar primero con la misma URL
         // ya que muchas caídas son micro-cortes del CDN donde la URL sigue válida
-        const shouldRetryFirst = !!getRecoveryChannelConfig(process_id) && !QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id));
+        const shouldRetryFirst = quickRetryAllowed({
+          hasRecoveryChannel: !!getRecoveryChannelConfig(process_id),
+          quickRetryDisabled: QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id)),
+          telecableMode: isTelecableMode(process_id),
+        });
         const lastQuickRetryAt = quickRetryState.get(process_id) || 0;
         const quickRetryRecentlyFailed = lastQuickRetryAt > 0 && (Date.now() - lastQuickRetryAt) < 30000;
 
         if (getRecoveryChannelConfig(process_id) && QUICK_RETRY_DISABLED_PROCESSES.has(String(process_id))) {
           sendLog(process_id, 'info', '🔁 RETRY RÁPIDO omitido: URL con token corto, se hará scraping fresco directo');
+        } else if (getRecoveryChannelConfig(process_id) && isTelecableMode(process_id)) {
+          sendLog(process_id, 'info', '🔁 RETRY RÁPIDO omitido: Telecable renovará la URL directo desde el VPS, sin scraping Pi5');
         }
 
         // Si duró estable suficiente tiempo, permitimos nuevamente retry rápido en futuras caídas.
@@ -6270,7 +6285,10 @@ app.post('/api/emit', async (req, res) => {
           // sesión anterior. Sin esto, el master playlist devuelve sub-playlists con el
           // nimblesessionid viejo invalidado → 403 inmediato en todos los segmentos
           // (sesiones de ~30-40s post-recovery observadas en producción).
-          const isTigoProxy = PROXY_PROCESSES.has(String(process_id));
+          const isTigoProxy = legacyProxyPathAllowed({
+            proxyProcess: PROXY_PROCESSES.has(String(process_id)),
+            telecableMode: isTelecableMode(process_id),
+          });
           const retryDelayMs = isTigoProxy ? 5000 : 500;
           if (isTigoProxy) {
             sendLog(process_id, 'info', `🔁 RETRY RÁPIDO Tigo: esperando ${retryDelayMs/1000}s para que Wowza libere nimblesessionid anterior...`);
@@ -6310,7 +6328,10 @@ app.post('/api/emit', async (req, res) => {
               if (retrySourceUrl && retryTargetRtmp) {
                 // Para procesos con proxy (Tigo): re-scrapear URL vía Pi5 antes de reintentar,
                 // porque el token wmsAuthSign expira en 60s y la URL vieja ya está muerta.
-                if (PROXY_PROCESSES.has(String(process_id)) && getRecoveryChannelConfig(String(process_id))) {
+                if (legacyProxyPathAllowed({
+                  proxyProcess: PROXY_PROCESSES.has(String(process_id)),
+                  telecableMode: isTelecableMode(process_id),
+                }) && getRecoveryChannelConfig(String(process_id))) {
                   // En modo HDMI (Tigo), la URL es siempre srt://pi5-hdmi:9000 y el Pi5
                   // empuja el stream 24/7. NO debemos re-scrapear ni reemplazar la URL,
                   // porque eso volvería al flujo legacy de scraping con tokens y rompería
@@ -6914,8 +6935,8 @@ app.post('/api/emit/files', upload.array('files', 10), async (req, res) => {
     sendLog(process_id, 'info', `Comando ejecutado: ${commandStr.substring(0, 150)}...`);
 
     // Ejecutar ffmpeg
-    // Los canales en CHANNELS_VIA_PI_WG (11 en modo Telecable, 15/24/25 en TDMax)
-    // se lanzan con `-http_proxy` apuntando al tinyproxy del Pi5 → IP residencial CR.
+    // Los canales 15/24/25 en modo TDMax se lanzan con `-http_proxy` hacia
+    // el tinyproxy del Pi5. En modo Telecable salen directo por la IP del VPS.
     const [spawnCmd, spawnArgs] = wrapFfmpegSpawn(process_id, ffmpegArgs);
     if (isViaCrTunnel(process_id)) {
       sendLog(process_id, 'info', `🇨🇷 Saliendo vía túnel WireGuard CR (Pi5) — http_proxy ${LOCAL_PROXY_URL}`);

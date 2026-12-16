@@ -10,6 +10,7 @@
 - Bulk emission telemetry derives its process range from the HLS channel map so newly added channel tabs receive live statistics without another hardcoded range update.
 - Channel-life advice is regenerated from VPS observations and the active profile catalog; historical quality/processing values never certify source reception or client playback.
 - Telecable HLS retries transport and server errors but never completed-segment EOF or streamed byte offsets, so segment boundaries remain the HLS demuxer's responsibility.
+- Telecable failures bypass legacy same-URL/Pi5 quick retries and proxy-only diagnostics; fresh VPS-signed recovery must not race a duplicate emit.
 - Autonomous laboratory jobs require a persisted dashboard-authorized opt-in, sustained eligible observations and a global cooldown; they share the manual-job lock and resource guards and never change production output.
 - YouTube ingest validation and final encoding overrides live in a destination-specific module; preserve selected bitrates, reject unverifiable copy modes, redact RTMP keys in logs, and leave IPTV output unchanged.
 - Disney 8 (process 10) always writes HLS to the Disney8 slug; Official uses pasted M3U input, Telecable uses its channel dropdown, and TDMax uses only the persisted FUTV/TDmas 1/Teletica catalog with fresh VPS-local scraping during manual starts and recovery.

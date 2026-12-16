@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Canal 6/FOX Telecable: omitir retry rápido legacy y scraping Pi5 para evitar doble recuperación; la fuente firmada se renueva directo desde el VPS.
+
 - [x] Evitar repetición del último HLS tras apagar Disney 7/Disney 8 y demás salidas: limpieza de cierres/paradas sin proceso/huérfanos, HTTP 404 sin caché, guard SRT de 8s y respeto de escritor compartido; nueve pruebas nuevas aprobadas, incluida salida FFmpeg real → cierre → HTTP 404 → limpieza final.
 - [ ] Validar corte Pearl/OBS → VPS → XUI tras desplegar la limpieza: requiere actualización del VPS y envío/corte real; la prueba SRT previa no logró conectar caller/listener en este entorno (79/80 pruebas totales aprobadas).
 
