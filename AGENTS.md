@@ -26,8 +26,7 @@
 - Disney 7 SRT (16) follows the same boot rule as FUTV SRT: it does not auto-start when a URL source sharing its output (0 or 19) holds an always_on reservation.
 - The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time); server.js only consumes it.
 - Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the emitting flag when the relaunch fails, so idle tabs never flicker.
-- TDMax account routing stays aligned between server.js and the panel; TELETICA URL (13) uses the info account for local scraping and edge fallback, like Teletica (4) and Disney 8 (10).
-- Telecable diagnostics are read-only CJS scripts for the VPS; parsing lives in telecable-inspect.cjs with tests and output is redacted, so it can be pasted into chat.
+- TDMax account routing stays aligned between server.js and the panel (TELETICA URL 13 uses the info account); login headers live in tdmax-login.js and the edge fallback mirrors them, since TDMax rejects logins without them.
+- Telecable diagnostics are read-only CJS scripts for the VPS with redacted output; parsing lives in telecable-inspect.cjs with tests.
 - Telecable sources read like Canal 8 on every channel (no extra timestamp repair), since the repair withheld the first frame.
 - /api/emit rechecks the manual-stop flag right before spawning, so Stop during preparation leaves no live process.
-- TDMax login headers live in tdmax-login.js (public client token from the site's own script, overridable by env); the edge fallback mirrors them, because the platform rejects logins without them.
