@@ -41,6 +41,21 @@ async function deviceIdForProcess(processId: string | null | undefined): Promise
   return `${hash.slice(0,8)}-${hash.slice(8,12)}-${hash.slice(12,16)}-${hash.slice(16,20)}-${hash.slice(20,32)}`;
 }
 
+// Explains a login that returned no token without exposing credentials:
+// HTTP status plus the short code/message fields TDMax sends.
+function describeLoginFailure(status: number, data: Record<string, unknown>, raw: string): string {
+  const bits = [`HTTP ${status}`];
+  for (const k of ['code', 'status', 'message', 'error', 'error_description', 'errorCode']) {
+    const v = data[k];
+    if (typeof v === 'string' || typeof v === 'number') bits.push(`${k}=${String(v).substring(0, 120)}`);
+  }
+  if (bits.length === 1) {
+    const keys = Object.keys(data);
+    bits.push(keys.length ? `campos: ${keys.slice(0, 12).join(',')}` : `respuesta: ${raw.replace(/\s+/g, ' ').substring(0, 120)}`);
+  }
+  return bits.join(' · ');
+}
+
 // Login and return accessToken
 async function loginAndGetToken(email: string, password: string): Promise<{ accessToken: string }> {
   const loginResp = await fetch(
@@ -50,6 +65,10 @@ async function loginAndGetToken(email: string, password: string): Promise<{ acce
       headers: {
         'Content-Type': 'application/json',
         ...BROWSER_HEADERS,
+        // Public client token from TDMax's own web app; the login answers
+        // 401 "unauthorized!" without it since December 2026.
+        'Authorization': Deno.env.get('TDMAX_PUBLIC_AUTH_TOKEN') || 'nMtIFbnCdQ5XR1leId1EsF4ozcksBIDTx',
+        'x-app-version': '0.0.0',
       },
       body: JSON.stringify({
         username: email.toLowerCase(),
@@ -58,15 +77,17 @@ async function loginAndGetToken(email: string, password: string): Promise<{ acce
     }
   );
 
-  const loginData = await loginResp.json();
+  const loginText = await loginResp.text();
+  let loginData: Record<string, unknown> = {};
+  try { loginData = JSON.parse(loginText); } catch { /* respuesta no JSON */ }
 
   if (loginData.errorMessage) {
     throw new Error(`Login error: ${loginData.errorMessage}`);
   }
 
-  const accessToken = loginData.accessToken || loginData.access_token;
+  const accessToken = (loginData.accessToken || loginData.access_token) as string | undefined;
   if (!accessToken) {
-    throw new Error('No se obtuvo token de acceso');
+    throw new Error(`No se obtuvo token de acceso (${describeLoginFailure(loginResp.status, loginData, loginText)})`);
   }
   return { accessToken };
 }

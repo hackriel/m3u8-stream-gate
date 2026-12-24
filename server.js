@@ -1,4 +1,5 @@
 import { OUTPUT_PROFILES, profileScaleFilter, profileLevelArgs, srtMaxrate, NATURAL_CADENCE_PROFILES, profileGopArgs, mergeFflags, profileAudioFilterArgs } from './encoding-profiles.js';
+import { tdmaxLoginHeaders, describeLoginFailure } from './tdmax-login.js';
 import express from 'express';
 import { classifyHealth } from './health-level.js';
 import cors from 'cors';
@@ -2719,12 +2720,7 @@ const scrapeStreamUrlLocal = async (channelId, channelName, { useProxy = false, 
     const loginResp = await fetchWithOptionalProxy(`${STREANN_BASE_URL}/web/services/v3/external/login?r=${STREANN_RESELLER_ID}`, {
       method: 'POST',
       signal: AbortSignal.timeout(15000),
-      headers: {
-        'Content-Type': 'application/json',
-        'User-Agent': TDMAX_WEB_USER_AGENT,
-        'Origin': TDMAX_APP_ORIGIN,
-        'Referer': TDMAX_APP_REFERER,
-      },
+      headers: tdmaxLoginHeaders({ userAgent: TDMAX_WEB_USER_AGENT, origin: TDMAX_APP_ORIGIN, referer: TDMAX_APP_REFERER }),
       body: JSON.stringify({
         username: email.toLowerCase(),
         password: password,
@@ -2735,7 +2731,7 @@ const scrapeStreamUrlLocal = async (channelId, channelName, { useProxy = false, 
     const loginCookies = loginResp.headers.getSetCookie ? loginResp.headers.getSetCookie() : [];
     const loginCookieStr = loginCookies.map(c => c.split(';')[0]).join('; ');
     
-    const loginData = await loginResp.json();
+    const loginData = await loginResp.json().catch(() => ({}));
     
     if (loginData.errorMessage) {
       return { url: null, error: `Login error: ${loginData.errorMessage}` };
@@ -2743,7 +2739,7 @@ const scrapeStreamUrlLocal = async (channelId, channelName, { useProxy = false, 
     
     const accessToken = loginData.accessToken || loginData.access_token;
     if (!accessToken) {
-      return { url: null, error: 'No se obtuvo token de acceso' };
+      return { url: null, error: `TDMax no inició sesión (${describeLoginFailure(loginResp.status, loginData)})` };
     }
     
     sendLog('system', 'info', `✅ Login exitoso para ${channelName}${loginCookies.length > 0 ? ` (${loginCookies.length} cookies capturadas)` : ''}, obteniendo stream URL...`);

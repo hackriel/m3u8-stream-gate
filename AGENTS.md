@@ -30,3 +30,4 @@
 - Telecable diagnostics are read-only CJS scripts for the VPS; parsing lives in telecable-inspect.cjs with tests and output is redacted, so it can be pasted into chat.
 - Telecable sources read like Canal 8 on every channel (no extra timestamp repair), since the repair withheld the first frame.
 - /api/emit rechecks the manual-stop flag right before spawning, so Stop during preparation leaves no live process.
+- TDMax login headers live in tdmax-login.js (public client token from the site's own script, overridable by env); the edge fallback mirrors them, because the platform rejects logins without them.
