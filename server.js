@@ -26,7 +26,7 @@ import { createLaboratory } from './laboratory.js';
 import { trackedProcessIds } from './process-telemetry.js';
 import { playlistOutputKbps } from './output-bitrate.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from './channel-life-rules.js';
-import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed } from './streaming-transport.js';
+import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed, masterHasSeparateAudio } from './streaming-transport.js';
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
 import { DISNEY8_DEFAULT_TDMAX_CHANNEL_ID, disney8RecoveryChannel, getDisney8TdmaxChannel, normalizeDisney8SourceMode } from './disney8-source.js';
 import { hasProcessExited, recoveryWorkExists, positiveVideoFrame, tdmaxProbeSettings, terminateForRecovery } from './tdmax-recovery.js';
@@ -3392,6 +3392,8 @@ const resolveBestHLSVariant = async (masterUrl, options = {}) => {
 
     const body = await resp.text();
 
+    const separateAudio = masterHasSeparateAudio(body);
+
     // Si no es un master playlist (no tiene #EXT-X-STREAM-INF), devolver la URL original
     if (!body.includes('#EXT-X-STREAM-INF')) {
       return { resolvedUrl: masterUrl, bandwidth: 0, resolution: 'direct', allVariants: [] };
@@ -3447,7 +3449,7 @@ const resolveBestHLSVariant = async (masterUrl, options = {}) => {
     const variantList = variants.map(v => `${v.resolution || '?'} @ ${Math.round(v.bandwidth / 1000)}kbps`).join(' | ');
     console.log(`HLS variants: [${variantList}] → Selected: ${resolution} @ ${Math.round(selected.bandwidth / 1000)}kbps (target: ${targetBandwidth > 0 ? Math.round(targetBandwidth / 1000) + 'kbps' : 'MAX'})`);
 
-    return { resolvedUrl: bestUrl, bandwidth: selected.bandwidth, resolution, allVariants: variants };
+    return { resolvedUrl: bestUrl, bandwidth: selected.bandwidth, resolution, allVariants: variants, separateAudio };
   } catch (err) {
     console.error('Error parsing HLS master playlist:', err.message);
     return { resolvedUrl: masterUrl, bandwidth: 0, resolution: 'fallback', allVariants: [] };
@@ -4635,7 +4637,7 @@ app.post('/api/emit', async (req, res) => {
       }
     } else if (isManualUrlProcess && !isUnivisionLikeSource && !isAkamaiSource && !isRtmpInputSource) {
       // Canales manuales con tokens estables: resolver y pinnear URL hija directamente
-      const { resolvedUrl, bandwidth, resolution, allVariants } = await resolveBestHLSVariant(inputSourceUrl, {
+      const { resolvedUrl, bandwidth, resolution, allVariants, separateAudio } = await resolveBestHLSVariant(inputSourceUrl, {
         targetBandwidth: 0,
         headers: {
           Referer: refererDomain,
@@ -4647,7 +4649,11 @@ app.post('/api/emit', async (req, res) => {
 
       const validVariants = (allVariants || []).filter(v => v.bandwidth > 0);
 
-      if (validVariants.length > 0 && bandwidth === 0) {
+      if (separateAudio) {
+        // El master entrega el audio en una lista aparte (Telecable): la lista
+        // hija de video no trae sonido, así que FFmpeg debe leer el master.
+        sendLog(process_id, 'info', `🔊 Audio en lista aparte: se lee el master completo (sin fijar variante) para conservar el sonido`);
+      } else if (validVariants.length > 0 && bandwidth === 0) {
         const bestValid = validVariants[validVariants.length - 1];
         let bestUrl = bestValid.url;
         if (!bestUrl.startsWith('http')) {
@@ -4696,7 +4702,9 @@ app.post('/api/emit', async (req, res) => {
         }, isProxyScrapedSource);
         if (masterResp.ok) {
           const body = await masterResp.text();
-          if (body.includes('#EXT-X-STREAM-INF')) {
+          if (masterHasSeparateAudio(body)) {
+            sendLog(process_id, 'info', `🔊 Audio en lista aparte: se lee el master completo para conservar el sonido`);
+          } else if (body.includes('#EXT-X-STREAM-INF')) {
             const lines = body.split('\n').map(l => l.trim()).filter(Boolean);
             const variants = [];
             for (let i = 0; i < lines.length; i++) {

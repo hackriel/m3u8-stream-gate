@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed } from '../streaming-transport.js';
+import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed, masterHasSeparateAudio } from '../streaming-transport.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from '../channel-life-rules.js';
 test('Telecable never reconnects segment EOF or streamed byte offsets', () => {
   const args = telecableInputArgs();
@@ -37,4 +37,12 @@ test('Laboratory recommendations only target running FUTV or FOX and 120 seconds
   assert.equal(timestampFixAllowed({ listedProcess: true, telecableSource: true }), false);
   assert.equal(timestampFixAllowed({ listedProcess: true, telecableSource: false }), true);
   assert.equal(timestampFixAllowed({ listedProcess: false, telecableSource: false }), false);
+});
+test('A master with audio in a separate list is not pinned to its video child', () => {
+  const split = ['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="en",DEFAULT=YES,URI="audio.m3u8?t=1"', '#EXT-X-STREAM-INF:BANDWIDTH=6557000,AUDIO="aud"', 'video.m3u8?t=1'].join('\n');
+  const muxed = ['#EXTM3U', '#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720', 'chunks.m3u8'].join('\n');
+  const noUri = ['#EXTM3U', '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="en",DEFAULT=YES', '#EXT-X-STREAM-INF:BANDWIDTH=2000000,AUDIO="aud"', 'chunks.m3u8'].join('\n');
+  assert.equal(masterHasSeparateAudio(split), true);
+  assert.equal(masterHasSeparateAudio(muxed), false);
+  assert.equal(masterHasSeparateAudio(noUri), false);
 });

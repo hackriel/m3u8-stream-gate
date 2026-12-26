@@ -30,3 +30,4 @@
 - Telecable diagnostics are read-only CJS scripts for the VPS with redacted output; parsing lives in telecable-inspect.cjs with tests.
 - Telecable sources read like Canal 8 on every channel (no extra timestamp repair), since the repair withheld the first frame.
 - /api/emit rechecks the manual-stop flag right before spawning, so Stop during preparation leaves no live process.
+- Variant pinning is skipped when the master carries audio as a separate rendition (masterHasSeparateAudio), since the video child playlist has no sound.

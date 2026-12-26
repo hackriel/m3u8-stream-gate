@@ -18,6 +18,12 @@ export function timestampFixAllowed({ listedProcess, telecableSource }) {
   return Boolean(listedProcess && !telecableSource);
 }
 
+// A master whose audio is a separate rendition (EXT-X-MEDIA TYPE=AUDIO with
+// URI) must be read whole: its video child playlist carries no sound.
+export function masterHasSeparateAudio(masterText) {
+  return String(masterText || '').split(/\r?\n/).some(l => /^#EXT-X-MEDIA:/.test(l.trim()) && /TYPE=AUDIO/.test(l) && /URI="[^"]+"/.test(l));
+}
+
 export function classifyStreamFailure(text) {
   if (/error writing|av_interleaved_write_frame|broken pipe|error opening output|failed to update header/i.test(text)) return 'output';
   if (/HTTP error|failed to reload playlist|error when loading|error in the pull function|end of file|\bEOF\b/i.test(text)) return 'input';
