@@ -27,7 +27,6 @@
 - The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time); server.js only consumes it.
 - Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the emitting flag when the relaunch fails, so idle tabs never flicker.
 - TDMax account routing stays aligned between server.js and the panel (TELETICA URL 13 uses the info account); login headers live in tdmax-login.js and the edge fallback mirrors them, since TDMax rejects logins without them.
-- Telecable diagnostics are read-only CJS scripts for the VPS with redacted output; parsing lives in telecable-inspect.cjs with tests.
-- Telecable sources read like Canal 8 on every channel (no extra timestamp repair), since the repair withheld the first frame.
+- Telecable diagnostics are read-only CJS scripts with redacted output; parsing lives in telecable-inspect.cjs.
+- Telecable reads like Canal 8 on every channel (no timestamp repair); never pin a variant when the master has separate audio (masterHasSeparateAudio).
 - /api/emit rechecks the manual-stop flag right before spawning, so Stop during preparation leaves no live process.
-- Variant pinning is skipped when the master carries audio as a separate rendition (masterHasSeparateAudio), since the video child playlist has no sound.
