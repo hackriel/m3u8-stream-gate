@@ -4,6 +4,7 @@ import { ViewerDetailsDialog } from "@/components/ViewerDetailsDialog";
 import { apiUrl } from "@/lib/apiUrl";
 import { supabase } from "@/integrations/supabase/client";
 import { computeStreamHealthSmoothed } from "@/lib/streamHealth";
+import { AudioIndicator, type AudioSample } from "@/components/AudioIndicator";
 
 
 /** Canales ocultos en el dashboard (no tiene sentido mostrarlos aquí tampoco) */
@@ -53,6 +54,7 @@ type Row = {
 };
 
 type LiveStats = {
+  audio?: AudioSample;
   fps?: number | null;
   drop?: number | null;
   dup?: number | null;
@@ -63,6 +65,7 @@ type LiveStats = {
 };
 
 type Card = {
+  audio?: AudioSample;
   id: number;
   name: string;
   color: string;
@@ -152,10 +155,10 @@ export default function Uptime() {
         const resp = await fetch(apiUrl("/api/status"));
         if (!resp.ok) return;
         const data = await resp.json();
-        const procs = data?.processes as Record<string, { live?: LiveStats | null }> | undefined;
+        const procs = data?.processes as Record<string, { live?: LiveStats | null; audio?: AudioSample }> | undefined;
         if (!alive || !procs) return;
         const next: Record<string, LiveStats> = {};
-        Object.entries(procs).forEach(([id, st]) => { if (st?.live) next[id] = st.live; });
+        Object.entries(procs).forEach(([id, st]) => { if (st) next[id] = { ...st.live, audio: st.audio }; });
         setStats(next);
       } catch { /* /api no disponible fuera del VPS */ }
     };
@@ -212,6 +215,7 @@ export default function Uptime() {
         const health = computeHealth({ key: String(r.id), status: r.emit_status || "idle", fps: st?.fps ?? null, speed, q, recoveryCount });
         return {
           id: r.id,
+          audio: st?.audio,
           name: NAMES[r.id],
           color: SOURCE_COLORS[kind],
           kind,
@@ -358,6 +362,7 @@ export default function Uptime() {
                   className="relative mt-[1.2vmin] flex items-center gap-[1.5vmin] font-mono tabular-nums"
                   style={{ fontSize: big ? "2.4vmin" : "1.8vmin" }}
                 >
+                  <AudioIndicator audio={c.audio} now={now} />
                   <span
                     className="rounded-[0.8vmin] px-[1.2vmin] py-[0.4vmin] border"
                     style={{

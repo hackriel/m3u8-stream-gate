@@ -52,6 +52,7 @@
     --status-warning: 38 92% 50%;
     --status-error: 0 84.2% 60.2%;
     --status-idle: 217 10% 64.9%;
+    --status-audio: 199 95% 65%;
 
     /* Gradients for professional look */
     --gradient-panel: linear-gradient(145deg, hsl(var(--broadcast-panel)), hsl(215 25% 10%));
@@ -90,6 +91,19 @@
 }
 
 /* Hide scrollbar for horizontal tab scroll */
+@layer components {
+  .audio-indicator-present {
+    color: hsl(var(--status-audio));
+    border-color: hsl(var(--status-audio) / 0.4);
+    background: hsl(var(--status-audio) / 0.12);
+  }
+  .audio-indicator-missing {
+    color: hsl(var(--warning));
+    border-color: hsl(var(--warning) / 0.4);
+    background: hsl(var(--warning) / 0.12);
+  }
+}
+
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;

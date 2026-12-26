@@ -25,6 +25,7 @@ import diagnosticsRouter from './diagnostics.js';
 import { createLaboratory } from './laboratory.js';
 import { trackedProcessIds } from './process-telemetry.js';
 import { playlistOutputKbps } from './output-bitrate.js';
+import { createAudioMonitor } from './audio-monitor.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from './channel-life-rules.js';
 import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed, masterHasSeparateAudio } from './streaming-transport.js';
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
@@ -1530,6 +1531,7 @@ const updateLiveStats = (process_id, line) => {
 const clearLiveStats = (process_id) => {
   liveStats.delete(String(process_id));
   measuredOutBitrate.delete(String(process_id));
+  audioMonitor.clear(process_id);
 };
 
 // Bitrate REAL de salida medido sobre los segmentos HLS escritos en disco.
@@ -8150,6 +8152,18 @@ function obTick() {
 }
 setInterval(obTick, 5000);
 
+// Low-cost, sequential inspection of completed local HLS, never the source.
+const audioMonitor = createAudioMonitor({
+  outputDir: HLS_OUTPUT_DIR,
+  channels: HLS_SLUG_MAP,
+  getSession: pid => {
+    const child = ffmpegProcesses.get(String(pid))?.process;
+    return emissionStatuses.get(String(pid)) === 'running' && child?.pid &&
+      child.exitCode == null && child.signalCode == null && isPidAlive(child.pid) ? child : null;
+  },
+});
+setInterval(() => { void audioMonitor.tick().catch(() => {}); }, 15000);
+
 // ─────────────────────────────────────────────────────────────────────
 // VIDA DEL CANAL (🤖) — análisis propio por canal, últimas 48 h
 // Cada 60s se toma una muestra (fps, speed, Q, bitrate, drops/dup, perfil,
@@ -8463,6 +8477,7 @@ app.get('/api/status', (req, res) => {
       status,
       process_running: processData && processData.process && !processData.process.killed,
       live: getLiveStats(process_id),
+      audio: audioMonitor.get(process_id),
       timestamp: new Date().toISOString()
     });
   } else {
@@ -8475,7 +8490,8 @@ app.get('/api/status', (req, res) => {
       allStatuses[id] = {
         status: emissionStatuses.get(id) || 'idle',
         process_running: processData && processData.process && !processData.process.killed,
-        live: getLiveStats(id)
+        live: getLiveStats(id),
+        audio: audioMonitor.get(id)
       };
     }
     res.json({

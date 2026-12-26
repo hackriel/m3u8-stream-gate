@@ -15,6 +15,7 @@ import { LogSnapshotsViewer } from "@/components/LogSnapshotsViewer";
 import { ViewerDetailsDialog } from "@/components/ViewerDetailsDialog";
 import { computeStreamHealthSmoothed, healthTooltip, getHealthHistory, type HealthLevel } from "@/lib/streamHealth";
 import { HealthBars } from "@/components/HealthBars";
+import { AudioIndicator, type AudioSample } from "@/components/AudioIndicator";
 import { getVpsHost, apiUrl } from "@/lib/apiUrl";
 import { DISNEY8_SRT } from '../../disney8-srt.js';
 
@@ -239,6 +240,7 @@ type EmissionProcessRow = Tables<"emission_processes">;
 type EmitStatus = EmissionProcess["emitStatus"];
 
 interface LiveStats {
+  audio?: AudioSample;
   bitrateKbps?: number;
   fps?: number;
   frame?: number;
@@ -437,13 +439,13 @@ export default function EmisorM3U8Panel() {
       if (!resp.ok) return;
 
       const data = await resp.json();
-      const serverProcesses = data?.processes as Record<string, { status?: string; process_running?: boolean; live?: LiveStats | null }> | undefined;
+      const serverProcesses = data?.processes as Record<string, { status?: string; process_running?: boolean; live?: LiveStats | null; audio?: AudioSample }> | undefined;
       if (!serverProcesses) return;
 
       // Sincronizar live stats (telemetría en vivo) — usado por el tab Uptime
       const nextLive: Record<string, LiveStats> = {};
       for (const [id, st] of Object.entries(serverProcesses)) {
-        if (st && st.live) nextLive[id] = st.live;
+        if (st) nextLive[id] = { ...st.live, audio: st.audio };
       }
       setLiveStats(nextLive);
 
@@ -3698,6 +3700,9 @@ export default function EmisorM3U8Panel() {
                             </div>
                           </div>
 
+                          <div className="mb-3">
+                            <AudioIndicator audio={live?.audio} now={clockNow} />
+                          </div>
                           <div className="mb-3 flex items-end gap-3">
                             <div className="w-1/2 min-w-0">
                               <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-0.5">Uptime</div>

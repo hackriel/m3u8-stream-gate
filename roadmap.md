@@ -53,3 +53,6 @@
 - [ ] Telemetría panel: Q promedio/p95 15min, colores Q, resolución real en tarjeta, bitrate promedio 15min con aviso >1600k (pendiente confirmación)
 
 - [ ] Telecable sin primer frame (FOX, FOX+, Teletica, Canal 6 intermitente): espera el resultado de `sudo node diag-telecable-compare.cjs` ejecutado en el VPS para decidir la corrección de lectura.
+
+- [x] Indicador azul independiente en señales activas y Uptime: seis pruebas de paquetes, silencio, falta de audio, caducidad y cambios de sesión aprobadas; ambas pantallas y teléfono verificados con datos simulados.
+- [ ] Confirmar indicador con canales reales después de actualizar VPS y publicar el panel: requiere despliegue del usuario.
