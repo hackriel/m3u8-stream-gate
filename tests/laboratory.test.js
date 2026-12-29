@@ -5,7 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import express from 'express';
 import { spawnSync } from 'node:child_process';
-import { LAB_LIMITS, LAB_PROFILES, laboratoryArgs, snapshotPlaylist, createLaboratory, assessLaboratoryResult, mayAutoTest } from '../laboratory.js';
+import { LAB_LIMITS, LAB_PROFILES, laboratoryArgs, summarizeBitratePeaks, snapshotPlaylist, createLaboratory, assessLaboratoryResult, mayAutoTest } from '../laboratory.js';
 
 test('All laboratory outputs keep video at 2000k with a 2000k ceiling and 128k audio', () => {
   for (const profile of ['normal','normalpro','sportsdetail','sportsclean']) {
@@ -51,6 +51,23 @@ test('Laboratory duration is 120 seconds in capture and encoding', () => {
   const args = laboratoryArgs('input', 'output', 'normal');
   assert.equal(args[args.indexOf('-t') + 1], '120');
 });
+test('Bitrate peaks measure total output and sustained time above 2000 kbps', () => {
+  const packets = [
+    { pts_time: '0.0', size: '237500' },
+    { pts_time: '1.0', size: '250000' }, { pts_time: '1.02', size: '50000' },
+    { pts_time: '2.0', size: '300000' },
+    { pts_time: '3.0', size: '237500' },
+    { pts_time: '4.0', size: '262500' },
+    { pts_time: '5.0', size: '237500' },
+  ];
+  const peaks = summarizeBitratePeaks(packets);
+  assert.equal(peaks.maxKbps, 2400);
+  assert.equal(peaks.aboveThresholdSeconds, 3);
+  assert.equal(peaks.longestAboveThresholdSeconds, 2);
+  assert.equal(peaks.measuredSeconds, 6);
+  assert.equal(summarizeBitratePeaks([]), null);
+});
+
 test('Media is bounded to two hours and 512 MB independently of report retention', () => {
   assert.equal(LAB_LIMITS.mediaRetentionMs, 2 * 3600000);
   assert.equal(LAB_LIMITS.mediaBytes, 512 * 1024 * 1024);
@@ -95,6 +112,7 @@ test('Real local capture, seven encodes and persisted results complete without s
     assert.deepEqual(state.history[0].results.map(r => r.profile), ['normal','normalpro','sportsdetail','sportsclean','classic1000','deportes1200','classic1000plus','eventodeportivo']);
     assert.equal(state.history[0].profiles.filter(p => p.experimental).length,6);
     assert.ok(state.history[0].results.every(r=>r.videoKbps>0 && r.speed>0));
+    assert.ok(state.history[0].results.every(r=>r.bitratePeaks?.measuredSeconds > 0 && r.bitratePeaks.maxKbps > 0));
     assert.ok(state.history[0].results.every(r=>r.frames>0 && r.assessment));
     const downloadPath = `/${state.history[0].id}/classic1000/download`;
     assert.equal((await fetch(base + downloadPath)).status, 403);

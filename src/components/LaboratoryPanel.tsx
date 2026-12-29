@@ -6,7 +6,8 @@ import { apiUrl } from '@/lib/apiUrl';
 import { downloadBlob } from '@/lib/download';
 import { Switch } from '@/components/ui/switch';
 
-type Result = { profile: string; speed?: number; videoKbps?: number; sizeMB?: number; elapsed?: number; frames?: number; dropped?: number; duplicated?: number; downloadUntil?: string; assessment?: { status: string; summary: string } };
+type BitratePeaks = { thresholdKbps: number; windowSeconds: number; measuredSeconds: number; maxKbps: number; aboveThresholdSeconds: number; longestAboveThresholdSeconds: number };
+type Result = { profile: string; speed?: number; videoKbps?: number; sizeMB?: number; elapsed?: number; frames?: number; dropped?: number; duplicated?: number; downloadUntil?: string; bitratePeaks?: BitratePeaks | null; assessment?: { status: string; summary: string } };
 type Profile = { id: string; label: string; purpose: string; experimental: boolean; videoKbps: number; audioKbps: number; height: number };
 type Job = { id: string; channel: string; status: string; stage: string; startedAt: string; profiles?: Profile[]; results?: Result[]; conclusion?: string; error?: string; sample?: { seconds: number }; reference?: { width: number; height: number; codec: string } };
 type Channel = { id: string; name: string; running: boolean; provider?: string; profile?: string };
@@ -112,6 +113,7 @@ export function LaboratoryPanel() {
             <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="text-sm font-semibold">{job.profiles?.find(p => p.id === r.profile)?.label || names[r.profile] || r.profile}</h4><span className={`text-xs ${r.assessment?.status === 'ok' ? 'text-success' : 'text-warning'}`}>{r.assessment?.status === 'ok' ? 'Verificación técnica correcta' : r.assessment?.status === 'failed' ? 'Falló' : 'Revisar'}</span></div>
             <p className="text-sm">{r.assessment?.summary || 'Resultado anterior sin análisis de frames.'}</p>
             <p className="text-xs text-muted-foreground">{r.speed?.toFixed(2) || '—'}× de procesamiento · {r.videoKbps ? `${Math.round(r.videoKbps)} kbps` : '—'} · {r.sizeMB?.toFixed(1) || '—'} MB{r.frames !== undefined ? ` · ${r.frames} frames leídos · ${r.dropped || 0} descartados · ${r.duplicated || 0} duplicados` : ''}</p>
+            {r.bitratePeaks && <p className="text-xs text-muted-foreground" title="Video + audio, medido en ventanas de un segundo sobre el archivo del Laboratorio. No es una alarma ni mide la conexión del cliente.">Picos de salida: máximo {r.bitratePeaks.maxKbps} kbps · sobre {r.bitratePeaks.thresholdKbps} kbps: {r.bitratePeaks.aboveThresholdSeconds} s en total · racha más larga: {r.bitratePeaks.longestAboveThresholdSeconds} s.</p>}
             {available ? <Button variant="outline" size="sm" disabled={!!preparing} onClick={() => prepared[key] ? downloadBlob(prepared[key], `${job.channel}-${r.profile}.mp4`) : void prepareDownload(job, r)}><Download className="h-4 w-4" />{preparing === key ? 'Preparando…' : prepared[key] ? 'Descargar MP4' : 'Preparar descarga'}</Button> : <span className="text-xs text-muted-foreground">Video no disponible</span>}
           </div>;
         })}</div>}

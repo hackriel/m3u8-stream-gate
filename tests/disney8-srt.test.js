@@ -59,7 +59,7 @@ test('Real single-FFmpeg Disney 8 SRT ingest receives H264/AAC and produces play
       updateTigoSrtMetric: () => {}, spawn,
       getOutputProfileConfig: () => ({ passthrough: true }),
       getStoredOutputProfile: () => 'passthrough', mergeFflags: flags => flags,
-      profileLevelArgs: () => [], srtMaxrate: () => '2000k',
+      profileLevelArgs: () => [], srtMaxrate: () => '2000k', isVbrSportsProfile: () => false,
       profileScaleFilter: () => 'scale=-2:720', profileGopArgs: () => [],
       profileAudioFilterArgs: () => [],
     });

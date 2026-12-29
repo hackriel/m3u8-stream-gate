@@ -32,6 +32,45 @@ export function laboratoryArgs(input, output, profile) {
     '-c:a', 'aac', '-b:a', `${config.audioKbps || 128}k`, '-ar', '48000', '-ac', '2', '-af', 'aresample=async=1:min_hard_comp=0.100:first_pts=0',
     '-fs', String(LAB_LIMITS.bytes), '-movflags', '+faststart', output];
 }
+// Resume los picos de bitrate total (video + audio) en ventanas de un segundo.
+// No es una alarma: sirve para comparar cuánto duran los picos de una salida VBR.
+export function summarizeBitratePeaks(packets, { thresholdKbps = 2000 } = {}) {
+  const buckets = new Map();
+  for (const packet of Array.isArray(packets) ? packets : []) {
+    const size = Number(packet?.size);
+    const pts = Number(packet?.pts_time);
+    const dts = Number(packet?.dts_time);
+    const timestamp = Number.isFinite(pts) ? pts : dts;
+    if (!Number.isFinite(size) || size <= 0 || !Number.isFinite(timestamp)) continue;
+    const second = Math.max(0, Math.floor(timestamp));
+    buckets.set(second, (buckets.get(second) || 0) + size);
+  }
+  if (!buckets.size) return null;
+  const lastSecond = Math.max(...buckets.keys());
+  const samples = [];
+  for (let second = 0; second <= lastSecond; second++) {
+    samples.push({ second, kbps: Math.round((buckets.get(second) || 0) * 8 / 1000) });
+  }
+  let aboveThresholdSeconds = 0;
+  let longestAboveThresholdSeconds = 0;
+  let currentRun = 0;
+  for (const sample of samples) {
+    if (sample.kbps > thresholdKbps) {
+      aboveThresholdSeconds++;
+      currentRun++;
+      longestAboveThresholdSeconds = Math.max(longestAboveThresholdSeconds, currentRun);
+    } else currentRun = 0;
+  }
+  return {
+    thresholdKbps,
+    windowSeconds: 1,
+    measuredSeconds: samples.length,
+    maxKbps: Math.max(...samples.map(sample => sample.kbps)),
+    aboveThresholdSeconds,
+    longestAboveThresholdSeconds,
+  };
+}
+
 export async function snapshotPlaylist(source, destination, { collect = false, seconds: target = LAB_LIMITS.seconds, cancelled = () => false, onProgress = () => {} } = {}) {
   if (collect) {
     await fs.mkdir(destination, { recursive: true });
@@ -153,13 +192,13 @@ export function createLaboratory({ liveDir, dataDir, getSource, captureSeconds =
     }
   };
   const persist = async () => { prune(); await pruneMedia(); await fs.mkdir(dataDir, { recursive: true }); await fs.writeFile(`${historyFile}.tmp`, JSON.stringify(history)); await fs.rename(`${historyFile}.tmp`, historyFile); };
-  const run = (command, args, job, timeout = 360000) => new Promise((resolve, reject) => {
+  const run = (command, args, job, timeout = 360000, stdoutLimit = 16384) => new Promise((resolve, reject) => {
     if (job.cancelled) return reject(new Error('Prueba cancelada.'));
     const started = Date.now();
     child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     const current = child;
     let stdout = '';
-    current.stdout.on('data', data => { stdout = (stdout + data.toString()).slice(-16384); });
+    current.stdout.on('data', data => { stdout = (stdout + data.toString()).slice(-stdoutLimit); });
     let stderr = '';
     current.stderr.on('data', data => { stderr = (stderr + data.toString()).slice(-32768); }); // Store counts only, never expose source details.
     let overloaded = false;
@@ -204,14 +243,14 @@ export function createLaboratory({ liveDir, dataDir, getSource, captureSeconds =
         // Low scheduler priority; only two encoding threads, sequential, local files only.
         try {
         const encoded = await run('nice', ['-n', '19', 'ffmpeg', ...laboratoryArgs(input, output, profile)], job);
-        const measured = await run('nice', ['-n', '19', 'ffprobe', '-v', 'warning', '-threads', '2', '-count_frames', '-show_streams', '-show_format', '-of', 'json', output], job, 90000);
+        const measured = await run('nice', ['-n', '19', 'ffprobe', '-v', 'warning', '-threads', '2', '-count_frames', '-show_streams', '-show_format', '-show_packets', '-show_entries', 'stream=index,codec_type,bit_rate,nb_read_frames:format=duration,size:packet=stream_index,pts_time,dts_time,duration_time,size', '-of', 'json', output], job, 90000, 32 * 1024 * 1024);
         const data = JSON.parse(measured.stdout);
         const stream = data.streams.find(s => s.codec_type === 'video');
         const seconds = Number(data.format.duration);
         const frames = Number(stream?.nb_read_frames || 0);
         const dropped = Number([...encoded.stdout.matchAll(/drop_frames=(\d+)/g)].at(-1)?.[1] || 0);
         const duplicated = Number([...encoded.stdout.matchAll(/dup_frames=(\d+)/g)].at(-1)?.[1] || 0);
-        const result = { profile, seconds, elapsed: encoded.elapsed, speed: seconds / encoded.elapsed, sizeMB: Number(data.format.size) / 1048576, videoKbps: Number(stream?.bit_rate || 0) / 1000, frames, dropped, duplicated, decodeErrors: measured.decodeErrors + encoded.decodeErrors, timestampWarnings: measured.timestampWarnings + encoded.timestampWarnings };
+        const result = { profile, seconds, elapsed: encoded.elapsed, speed: seconds / encoded.elapsed, sizeMB: Number(data.format.size) / 1048576, videoKbps: Number(stream?.bit_rate || 0) / 1000, frames, dropped, duplicated, decodeErrors: measured.decodeErrors + encoded.decodeErrors, timestampWarnings: measured.timestampWarnings + encoded.timestampWarnings, bitratePeaks: summarizeBitratePeaks(data.packets) };
         result.assessment = assessLaboratoryResult({ ...result, expectedSeconds: job.sample.seconds });
         await fs.rename(output, path.join(jobDir, `${profile}.mp4`));
         await pruneMedia();
