@@ -45,6 +45,19 @@ export const isVbrSportsProfile = (profile) => VBR_SPORTS_PROFILES.has(profile &
 // aplican su tope ahí.
 export const srtMaxrate = (profile) => (isVbrSportsProfile(profile) ? profile.maxrate : profile.videoBitrate);
 export const NATURAL_CADENCE_PROFILES = new Set(['highquality', 'classic1000', 'classic1000plus', 'deportes1200']);
+
+// Decide el ritmo de salida según el formato Y el origen de la señal.
+//   'natural' → la salida sigue el ritmo de la fuente (sin -r ni CFR): no repite ni descarta cuadros.
+//   'cfr'     → ritmo uniforme al fps detectado.
+// Telecable entrega un ritmo limpio pero se anuncia como 30 fps cuando llega a 29.97: forzarle
+// ritmo uniforme repetía un cuadro cada ~33 s (DUP). Por eso los formatos con forceCfr solo
+// fuerzan ritmo uniforme cuando el origen NO es Telecable (TDMax y demás URL raspadas).
+// urlSource = entrada http(s) re-codificada (no SRT, RTMP ni Passthrough).
+export function resolveCadenceMode({ profile, telecableSource = false, urlSource = false }) {
+  if (!urlSource || !profile || profile.passthrough) return 'cfr';
+  if (profile.forceCfr) return telecableSource ? 'natural' : 'cfr';
+  return NATURAL_CADENCE_PROFILES.has(profile.key) ? 'natural' : 'cfr';
+}
 // GOP: perfiles clásicos fijan keyint_min = g y sc_threshold 0; los que declaran
 // scThreshold permiten keyframes por corte y fuerzan un IDR cada 2 s.
 export const profileGopArgs = (profile, gop) => (profile.scThreshold

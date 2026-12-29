@@ -3042,7 +3042,7 @@ export default function EmisorM3U8Panel() {
                   ? 'Clásico Plus 480p (CBR 1000k fijo · AAC 128k 48 kHz · compresión medium). Misma red que Clásico, más CPU para sacar más detalle en movimiento. Experimental: confírmalo en Laboratorio durante un partido.'
                   : outputProfile === 'classic1000'
                   ? 'Clásico 480p (CBR 1000k fijo, sin picos · AAC 128k 48 kHz · filtro anti-ruido leve, sin reducir color). La mitad de red que Normal. No es HD: en jugadas muy rápidas puede perder detalle. Probado en Laboratorio con FUTV sin cuadros perdidos.'
-                  : 'Perfil estándar de producción (720p · 2000k). Reparte los cuadros a ritmo uniforme según lo que detecta en la fuente, para no copiar los tirones de fuentes que llegan con las marcas de tiempo desordenadas.'}
+                  : 'Perfil estándar de producción (720p · 2000k). Reparte los cuadros a ritmo uniforme según lo que detecta en la fuente, para no copiar los tirones de fuentes que llegan con las marcas de tiempo desordenadas. Con señales de Telecable sigue el ritmo original de la fuente, para no repetir cuadros.'}
               </p>
             </div>
 

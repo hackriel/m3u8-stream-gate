@@ -25,8 +25,8 @@
 - waitForProcessDeath resolves to whether the exit was confirmed; shared-slug takeovers rely on that boolean, and service logs rotate with copytruncate because systemd keeps the files open.
 - Disney 7 SRT (16) follows the same boot rule as FUTV SRT: it does not auto-start when a URL source sharing its output (0 or 19) holds an always_on reservation.
 - The daily always-on refresh hour lives in refresh-schedule.js (Costa Rica time); server.js only consumes it.
-- Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the emitting flag when the relaunch fails, so idle tabs never flicker.
+- Always-on relaunches skip Telecable dropdown channels with no chosen content id and revert the emitting flag on failure, so idle tabs never flicker.
 - TDMax account routing stays aligned between server.js and the panel (TELETICA URL 13 uses the info account); login headers live in tdmax-login.js and the edge fallback mirrors them, since TDMax rejects logins without them.
 - Telecable diagnostics are read-only CJS scripts with redacted output; parsing lives in telecable-inspect.cjs.
-- Telecable reads like Canal 8 on every channel (no timestamp repair); never pin a variant when the master has separate audio (masterHasSeparateAudio).
-- /api/emit rechecks the manual-stop flag right before spawning, so Stop during preparation leaves no live process.
+- Telecable reads like Canal 8 on every channel (no timestamp repair, natural cadence via resolveCadenceMode); never pin a variant when the master has separate audio (masterHasSeparateAudio).
+- /api/emit rechecks manual-stop right before spawning, so Stop leaves no live process.

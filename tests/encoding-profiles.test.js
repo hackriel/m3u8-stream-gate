@@ -120,3 +120,20 @@ test('Retired profiles are gone from the catalog and the laboratory', () => {
     assert.throws(() => laboratoryArgs('in', 'out', k));
   }
 });
+
+test('el ritmo de salida depende del origen: Telecable natural, TDMax uniforme', async () => {
+  const { resolveCadenceMode } = await import('../encoding-profiles.js');
+  for (const k of ['normal', 'eventodeportivohd', 'eventodeportivosd']) {
+    const profile = OUTPUT_PROFILES[k];
+    assert.equal(resolveCadenceMode({ profile, telecableSource: true, urlSource: true }), 'natural', k);
+    assert.equal(resolveCadenceMode({ profile, telecableSource: false, urlSource: true }), 'cfr', k);
+    // SRT/RTMP nunca usan cadencia natural
+    assert.equal(resolveCadenceMode({ profile, telecableSource: false, urlSource: false }), 'cfr', k);
+  }
+  // Los formatos de cadencia natural siguen igual con cualquier origen
+  for (const k of ['highquality', 'classic1000', 'classic1000plus', 'deportes1200']) {
+    assert.equal(resolveCadenceMode({ profile: OUTPUT_PROFILES[k], telecableSource: false, urlSource: true }), 'natural', k);
+    assert.equal(resolveCadenceMode({ profile: OUTPUT_PROFILES[k], telecableSource: true, urlSource: true }), 'natural', k);
+  }
+  assert.equal(resolveCadenceMode({ profile: { key: 'passthrough', passthrough: true }, telecableSource: true, urlSource: true }), 'cfr');
+});

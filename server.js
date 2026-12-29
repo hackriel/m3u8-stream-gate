@@ -1,4 +1,4 @@
-import { OUTPUT_PROFILES, profileScaleFilter, profileLevelArgs, srtMaxrate, isVbrSportsProfile, NATURAL_CADENCE_PROFILES, profileGopArgs, mergeFflags, profileAudioFilterArgs } from './encoding-profiles.js';
+import { OUTPUT_PROFILES, profileScaleFilter, profileLevelArgs, srtMaxrate, isVbrSportsProfile, NATURAL_CADENCE_PROFILES, resolveCadenceMode, profileGopArgs, mergeFflags, profileAudioFilterArgs } from './encoding-profiles.js';
 import { tdmaxLoginHeaders, describeLoginFailure } from './tdmax-login.js';
 import express from 'express';
 import { classifyHealth } from './health-level.js';
@@ -4808,19 +4808,27 @@ app.post('/api/emit', async (req, res) => {
 
     // ── CADENCIA NATURAL vs CFR FORZADO ────────────────────────────────
     // Regla acordada:
-    //   • Normal / Evento Deportivo HD y SD (forceCfr) → ritmo uniforme al fps detectado.
+    //   • Normal / Evento Deportivo HD y SD (forceCfr) → ritmo uniforme al fps detectado,
+    //     EXCEPTO con origen Telecable, que conserva cadencia natural.
     //   • Alta Calidad / Clásicos / Deportes 540p (fuentes HLS scrapeadas) → cadencia natural
     //     de la fuente: sin -r ni -vsync cfr, evita DUP/DROP cosméticos.
     //   • Deportes 1800 / Ultra Estable 1500 → 30fps forzado (eventos masivos).
     //   • SRT / RTMP / passthrough / Tigo → 30fps forzado (flujo propio).
-    const isStandardProfile = !outputProfile.forceCfr && NATURAL_CADENCE_PROFILES.has(outputProfile.key);
-    const isNaturalCadence = isStandardProfile
-      && !isPassthroughBlock
+    const isCadenceUrlSource = !isPassthroughBlock
       && !isSrtIngest
       && !isRtmpInputSource
       && !isTigoHdmiProcess
       && typeof inputSourceUrl === 'string'
       && /^https?:\/\//i.test(inputSourceUrl);
+    // El ritmo depende del formato Y del origen: Telecable conserva su ritmo natural aun con
+    // formatos de ritmo uniforme (evita DUP cada ~33 s); TDMax sí recibe ritmo uniforme.
+    const isNaturalCadence = resolveCadenceMode({
+      profile: outputProfile,
+      telecableSource: isTelecableSource,
+      urlSource: isCadenceUrlSource,
+    }) === 'natural';
+    // Ritmo uniforme efectivo: lo pide el formato y el origen no lo anula.
+    const useForcedCfr = !!outputProfile.forceCfr && !isNaturalCadence;
 
 
     // 🎯 Auto-detección de FPS de la fuente vía ffprobe.
@@ -4849,7 +4857,7 @@ app.post('/api/emit', async (req, res) => {
     }
 
     sendLog(process_id, 'info', isNaturalCadence
-      ? `\u{1F3AC} Cadencia NATURAL (${outputProfile.label}): salida sigue el ritmo de la fuente (sin -r/CFR), GOP ${gopSize}`
+      ? `\u{1F3AC} Cadencia NATURAL (${outputProfile.label}${isTelecableSource ? ', origen Telecable' : ''}): salida sigue el ritmo de la fuente (sin -r/CFR), GOP ${gopSize}`
       : `\u{1F3AC} Cadencia FORZADA: ${outputFps}fps CFR (GOP ${gopSize})`);
 
     // Saneo de timestamps para evitar audio repetido / saltos hacia atrás
@@ -4909,9 +4917,9 @@ app.post('/api/emit', async (req, res) => {
         '-maxrate', outputProfile.maxrate || outputProfile.videoBitrate,
         '-bufsize', outputProfile.bufsize,
         ...(outputProfile.x264Params ? ['-x264-params', outputProfile.x264Params] : []),
-        '-vf', ((isCanal6UrlProcess && !isNaturalCadence && !outputProfile.forceCfr) ? `${profileScaleFilter(outputProfile)},fps=30` : profileScaleFilter(outputProfile)) + (outputProfile.denoise ? ',' + outputProfile.denoise : ''),
+        '-vf', ((isCanal6UrlProcess && !isNaturalCadence && !useForcedCfr) ? `${profileScaleFilter(outputProfile)},fps=30` : profileScaleFilter(outputProfile)) + (outputProfile.denoise ? ',' + outputProfile.denoise : ''),
         ...(isNaturalCadence ? ['-vsync', 'passthrough'] : ['-r', outputFps]),
-        ...(!isNaturalCadence && (isCfrOutput || isCanal6UrlProcess || outputProfile.forceCfr) ? ['-vsync', 'cfr'] : []),
+        ...(!isNaturalCadence && (isCfrOutput || isCanal6UrlProcess || useForcedCfr) ? ['-vsync', 'cfr'] : []),
 
         ...profileGopArgs(outputProfile, gopSize),
         ...profileAudioFilterArgs(outputProfile),
@@ -4931,7 +4939,7 @@ app.post('/api/emit', async (req, res) => {
       if (outputProfile.audioFilter && !outputProfile.passthrough) {
         // El perfil ya trae su propio aresample async; no duplicar -af ni -async.
         ffmpegArgs.push('-avoid_negative_ts', 'make_zero');
-      } else if (outputProfile.forceCfr && !outputProfile.passthrough) {
+      } else if (useForcedCfr && !outputProfile.passthrough) {
         // SD: en vez de `-async 1` (que corrige el drift a saltos, perceptible
         // como micro-freeze periódico), usamos aresample con compensación
         // continua y suave. El video queda CFR puro al fps de la fuente.
@@ -5630,7 +5638,7 @@ app.post('/api/emit', async (req, res) => {
     // cuántos avisos de timestamp (DTS no monotónico, "past duration",
     // colas de mux) hubo en la ventana. Permite correlacionar un
     // micro-freeze con una anomalía concreta durante una prueba de 10-15min.
-    const sdAudit = outputProfile.forceCfr && !outputProfile.passthrough
+    const sdAudit = useForcedCfr && !outputProfile.passthrough
       ? { last: Date.now(), warns: 0, dup: 0, drop: 0, lastFrame: 0, samples: [] }
       : null;
 

@@ -69,3 +69,5 @@
 - [ ] Ver Evento Deportivo HD en FUTV en vivo: requiere `update.sh` en el VPS, publicar el panel y la opinión del usuario en su pantalla.
 - [x] Normal reparte los cuadros a ritmo uniforme en todos los canales por URL (decisión del usuario) y nuevo formato «Evento Deportivo SD» (480p, 1500k/tope 1800k); ambos probados con 2 minutos reales de FUTV: 58 intervalos irregulares → 0.
 - [ ] Ver Normal corregido y Evento Deportivo SD en vivo: requiere `update.sh` en el VPS, publicar el panel y reiniciar cada señal para que tome el cambio.
+- [x] Ritmo de salida según origen: Telecable vuelve a cadencia natural (sin DUP) y TDMax conserva ritmo uniforme, con Normal y Evento Deportivo HD/SD; función probada con 23 pruebas.
+- [ ] Confirmar DUP≈0 en Telecable: requiere `update.sh` en el VPS y volver a emitir cada señal de Telecable.
