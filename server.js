@@ -4803,7 +4803,8 @@ app.post('/api/emit', async (req, res) => {
 
     // ── CADENCIA NATURAL vs CFR FORZADO ────────────────────────────────
     // Regla acordada:
-    //   • Alta Calidad / Normal (fuentes HLS scrapeadas) → cadencia natural
+    //   • Normal / Evento Deportivo HD y SD (forceCfr) → ritmo uniforme al fps detectado.
+    //   • Alta Calidad / Clásicos / Deportes 540p (fuentes HLS scrapeadas) → cadencia natural
     //     de la fuente: sin -r ni -vsync cfr, evita DUP/DROP cosméticos.
     //   • Deportes 1800 / Ultra Estable 1500 → 30fps forzado (eventos masivos).
     //   • SRT / RTMP / passthrough / Tigo → 30fps forzado (flujo propio).
@@ -4903,7 +4904,7 @@ app.post('/api/emit', async (req, res) => {
         '-maxrate', outputProfile.maxrate || outputProfile.videoBitrate,
         '-bufsize', outputProfile.bufsize,
         ...(outputProfile.x264Params ? ['-x264-params', outputProfile.x264Params] : []),
-        '-vf', ((isCanal6UrlProcess && !isNaturalCadence) ? `${profileScaleFilter(outputProfile)},fps=30` : profileScaleFilter(outputProfile)) + (outputProfile.denoise ? ',' + outputProfile.denoise : ''),
+        '-vf', ((isCanal6UrlProcess && !isNaturalCadence && !outputProfile.forceCfr) ? `${profileScaleFilter(outputProfile)},fps=30` : profileScaleFilter(outputProfile)) + (outputProfile.denoise ? ',' + outputProfile.denoise : ''),
         ...(isNaturalCadence ? ['-vsync', 'passthrough'] : ['-r', outputFps]),
         ...(!isNaturalCadence && (isCfrOutput || isCanal6UrlProcess || outputProfile.forceCfr) ? ['-vsync', 'cfr'] : []),
 

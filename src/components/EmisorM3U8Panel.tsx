@@ -121,12 +121,13 @@ const FOXMAS_SRT_OBS_INGEST_URL = `srt://${getVpsHost()}:9005?streamid=foxmas&la
 const FOX_SRT_OBS_INGEST_URL = `srt://${getVpsHost()}:9006?streamid=fox&latency=2000000`;
 const SRT_INTERNAL_SOURCE_URL = "srt://obs";
 
-type OutputProfile = "passthrough" | "highquality" | "eventodeportivohd" | "normal" | "classic1000" | "classic1000plus" | "deportes1200";
+type OutputProfile = "passthrough" | "highquality" | "eventodeportivohd" | "eventodeportivosd" | "normal" | "classic1000" | "classic1000plus" | "deportes1200";
 const DEFAULT_OUTPUT_PROFILE: OutputProfile = "normal";
 const OUTPUT_PROFILE_LABELS: Record<OutputProfile, string> = {
   passthrough: "Passthrough · tal cual lo manda OBS (sin re-encode)",
   highquality: "Alta Calidad · 720p CBR 4000k + AAC 192k (faster)",
   eventodeportivohd: "Evento Deportivo HD · 720p VBR 2600k (pico 3000k) + AAC 128k",
+  eventodeportivosd: "Evento Deportivo SD · 480p VBR 1500k (pico 1800k) + AAC 128k",
   normal: "Normal · 720p CBR 2000k + AAC 128k",
   classic1000: "Clásico · 480p CBR 1000k + AAC 128k (ahorro de red)",
   classic1000plus: "Clásico Plus · 480p CBR 1000k + AAC 128k (medium, más detalle)",
@@ -136,13 +137,14 @@ const OUTPUT_PROFILE_SHORT_LABELS: Record<OutputProfile, string> = {
   passthrough: "COPY",
   highquality: "ALTA CALIDAD",
   eventodeportivohd: "EVENTO HD",
+  eventodeportivosd: "EVENTO SD",
   normal: "NORMAL",
   classic1000: "CLÁSICO 480",
   classic1000plus: "CLÁSICO PLUS",
   deportes1200: "DEPORTES 540",
 };
 const VALID_OUTPUT_PROFILES = new Set<string>([
-  "passthrough", "highquality", "eventodeportivohd", "normal", "classic1000", "classic1000plus", "deportes1200",
+  "passthrough", "highquality", "eventodeportivohd", "eventodeportivosd", "normal", "classic1000", "classic1000plus", "deportes1200",
 ]);
 // IDs SRT ingest: arrancan por defecto en Passthrough (sin re-encode).
 const SRT_INGEST_INDEXES = new Set<number>([16, 18, 20, 21, 22, 23, DISNEY8_SRT_INDEX]);
@@ -3018,6 +3020,7 @@ export default function EmisorM3U8Panel() {
                 )}
                 <option value="highquality">{OUTPUT_PROFILE_LABELS.highquality}</option>
                 <option value="eventodeportivohd">{OUTPUT_PROFILE_LABELS.eventodeportivohd}</option>
+                <option value="eventodeportivosd">{OUTPUT_PROFILE_LABELS.eventodeportivosd}</option>
                 <option value="normal">{OUTPUT_PROFILE_LABELS.normal}</option>
                 <option value="classic1000">{OUTPUT_PROFILE_LABELS.classic1000}</option>
                 <option value="classic1000plus">{OUTPUT_PROFILE_LABELS.classic1000plus}</option>
@@ -3032,13 +3035,15 @@ export default function EmisorM3U8Panel() {
                   ? 'Máxima nitidez (720p · CBR 4000k · AAC 192k · preset faster · GOP 2s · main profile). Ideal para deportes y fuentes que llegan a 3-4 Mbps (SRT/OBS, FOX+, FOX, Teletica, Canal 6, Disney 8). Consume ~2x CPU y ~2x ancho de banda que Normal; si la fuente llega por debajo de 2 Mbps no vas a ganar detalle.'
                   : outputProfile === 'eventodeportivohd'
                   ? 'Evento Deportivo HD (720p · 2600k promedio, pico 3000k · AAC 128k · keyframe cada 2s). En la prueba con 2 minutos reales de FUTV dio ~2900 kbps por cliente en promedio y hasta ~3300 en los tramos más movidos. Usa la misma compresión que HD 720p, que en tu prueba no rompió la imagen, y reparte los cuadros a ritmo uniforme para quitar los tirones que FUTV traía cada ~33 segundos. No gasta más datos que la fuente de TDMax (~2500-2700 kbps).'
+                  : outputProfile === 'eventodeportivosd'
+                  ? 'Evento Deportivo SD (480p · 1500k promedio, pico 1800k · AAC 128k · keyframe cada 2s). No es HD: usa menos red que Normal. En la prueba con 2 minutos reales de FUTV dio ~1700 kbps por cliente en promedio. Misma compresión sencilla que Evento Deportivo HD y cuadros a ritmo uniforme, para quitar los tirones que FUTV traía cada ~33 segundos.'
                   : outputProfile === 'deportes1200'
                   ? 'Deportes · 540p (VBR 1250k promedio, pico 1600k · compresión medium · AAC 96k 48 kHz · cadencia natural · keyframe cada 2s y en cortes · desentrelazado automático). Total esperado ~1400 kbps por cliente. Pensado para que las jugadas rápidas se suavicen en vez de ponerse borrosas de golpe. No es HD: confírmalo en Laboratorio durante un partido antes de usarlo en vivo.'
                   : outputProfile === 'classic1000plus'
                   ? 'Clásico Plus 480p (CBR 1000k fijo · AAC 128k 48 kHz · compresión medium). Misma red que Clásico, más CPU para sacar más detalle en movimiento. Experimental: confírmalo en Laboratorio durante un partido.'
                   : outputProfile === 'classic1000'
                   ? 'Clásico 480p (CBR 1000k fijo, sin picos · AAC 128k 48 kHz · filtro anti-ruido leve, sin reducir color). La mitad de red que Normal. No es HD: en jugadas muy rápidas puede perder detalle. Probado en Laboratorio con FUTV sin cuadros perdidos.'
-                  : 'Perfil estándar de producción (720p · 2000k). Mejor calidad, mayor consumo por usuario.'}
+                  : 'Perfil estándar de producción (720p · 2000k). Reparte los cuadros a ritmo uniforme según lo que detecta en la fuente, para no copiar los tirones de fuentes que llegan con las marcas de tiempo desordenadas.'}
               </p>
             </div>
 

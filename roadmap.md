@@ -61,3 +61,5 @@
 - [ ] Comparar Evento Deportivo contra Normal Pro con FUTV real: requiere update.sh en el VPS y publicar el panel. El Laboratorio ahora mide pico máximo, segundos sobre 2000 kbps y racha continua más larga.
 - [x] Formato «Evento Deportivo HD» (720p, 2600k/tope 3000k, cuadros a ritmo uniforme) y retiro de HD 720p, Normal Mejorado Pro y Evento Deportivo 540p; probado con 2 minutos reales de FUTV: 58 intervalos irregulares → 0.
 - [ ] Ver Evento Deportivo HD en FUTV en vivo: requiere `update.sh` en el VPS, publicar el panel y la opinión del usuario en su pantalla.
+- [x] Normal reparte los cuadros a ritmo uniforme en todos los canales por URL (decisión del usuario) y nuevo formato «Evento Deportivo SD» (480p, 1500k/tope 1800k); ambos probados con 2 minutos reales de FUTV: 58 intervalos irregulares → 0.
+- [ ] Ver Normal corregido y Evento Deportivo SD en vivo: requiere `update.sh` en el VPS, publicar el panel y reiniciar cada señal para que tome el cambio.

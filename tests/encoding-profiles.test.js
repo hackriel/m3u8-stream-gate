@@ -54,7 +54,7 @@ test('Existing profiles are unchanged', () => {
   const expected = {
     passthrough: { key: 'passthrough', label: 'Passthrough (sin re-encode)', width: '', videoBitrate: '', bufsize: '', audioBitrate: '', preset: '', x264Params: '', passthrough: true },
     highquality: { key: 'highquality', label: 'Alta Calidad', width: '720', videoBitrate: '4000k', bufsize: '8000k', audioBitrate: '192k', preset: 'faster', x264Params: 'rc-lookahead=30:ref=3:bframes=2', threads: 6 },
-    normal: { key: 'normal', label: 'Normal', width: '720', videoBitrate: '2000k', bufsize: '4000k', audioBitrate: '128k', preset: 'veryfast', x264Params: '' },
+    normal: { key: 'normal', label: 'Normal', width: '720', videoBitrate: '2000k', bufsize: '4000k', audioBitrate: '128k', preset: 'veryfast', x264Params: '', forceCfr: true },
     classic1000: { key: 'classic1000', label: 'Clásico 480p · 1000', width: '480', videoBitrate: '1000k', bufsize: '2000k', audioBitrate: '128k', audioRate: '48000', preset: 'fast', x264Params: 'rc-lookahead=30:ref=3:bframes=2:aq-mode=2:aq-strength=1.0:me=hex:subme=7:scenecut=0', denoise: 'hqdn3d=1.0:1.0:0:0', threads: 4 },
     classic1000plus: { key: 'classic1000plus', label: 'Clásico 480p · 1000 Plus', width: '480', videoBitrate: '1000k', bufsize: '2000k', audioBitrate: '128k', audioRate: '48000', preset: 'medium', x264Params: 'rc-lookahead=40:ref=4:bframes=3:aq-mode=2:aq-strength=1.0:me=umh:subme=8:scenecut=0', denoise: 'hqdn3d=1.0:1.0:0:0', threads: 6 },
   };
@@ -96,6 +96,22 @@ test('Evento Deportivo HD is 720p VBR 2600k/3000k with uniform frame cadence and
   assert.equal(srtMaxrate(p), '2600k');
   const lab = laboratoryArgs('in', 'out', 'eventodeportivohd');
   assert.equal(val(lab, '-b:v'), '2600k'); assert.equal(val(lab, '-maxrate'), '3000k'); assert.equal(val(lab, '-b:a'), '128k');
+});
+
+test('Normal and Evento Deportivo SD pace frames uniformly instead of copying source timestamps', () => {
+  // Regla del usuario (Dic 2026): Normal corregido en todos los canales por URL.
+  for (const k of ['normal', 'eventodeportivohd', 'eventodeportivosd']) {
+    assert.equal(OUTPUT_PROFILES[k].forceCfr, true, k); assert.ok(!NATURAL_CADENCE_PROFILES.has(k), k);
+  }
+  const n = mainArgs(OUTPUT_PROFILES.normal);
+  assert.equal(val(n, '-b:v'), '2000k'); assert.equal(val(n, '-maxrate'), '2000k'); assert.equal(val(n, '-preset'), 'veryfast'); assert.equal(val(n, '-vf'), 'scale=-2:720');
+  const p = OUTPUT_PROFILES.eventodeportivosd; const a = mainArgs(p);
+  assert.equal(p.label, 'Evento Deportivo SD');
+  assert.equal(val(a, '-b:v'), '1500k'); assert.equal(val(a, '-maxrate'), '1800k'); assert.equal(val(a, '-bufsize'), '3600k');
+  assert.equal(val(a, '-vf'), 'scale=-2:480'); assert.equal(val(a, '-preset'), 'faster'); assert.equal(val(a, '-b:a'), '128k');
+  assert.equal(p.x264Params, OUTPUT_PROFILES.eventodeportivohd.x264Params);
+  const lab = laboratoryArgs('in', 'out', 'eventodeportivosd');
+  assert.equal(val(lab, '-b:v'), '1500k'); assert.equal(val(lab, '-maxrate'), '1800k'); assert.equal(val(lab, '-vf'), 'scale=-2:480');
 });
 
 test('Retired profiles are gone from the catalog and the laboratory', () => {

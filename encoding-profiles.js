@@ -4,7 +4,9 @@
 export const OUTPUT_PROFILES = {
   passthrough:{ key: 'passthrough',label: 'Passthrough (sin re-encode)', width: '', videoBitrate: '', bufsize: '', audioBitrate: '', preset: '', x264Params: '', passthrough: true },
   highquality:{ key: 'highquality',label: 'Alta Calidad', width: '720', videoBitrate: '4000k', bufsize: '8000k', audioBitrate: '192k', preset: 'faster',   x264Params: 'rc-lookahead=30:ref=3:bframes=2', threads: 6 },
-  normal:     { key: 'normal',     label: 'Normal',     width: '720', videoBitrate: '2000k', bufsize: '4000k', audioBitrate: '128k', preset: 'veryfast', x264Params: '' },
+  // Normal usa ritmo uniforme (forceCfr) desde Dic 2026: con cadencia natural copiaba las
+  // marcas de tiempo repetidas de fuentes 29.97 marcadas como 30 (FUTV: ~1 s cada ~33 s).
+  normal:     { key: 'normal',     label: 'Normal',     width: '720', videoBitrate: '2000k', bufsize: '4000k', audioBitrate: '128k', preset: 'veryfast', x264Params: '', forceCfr: true },
   // Clásico 480p · 1000 — validado en Laboratorio (FUTV, 120s: 1.65x, 0 descartados).
   // CBR fijo 1000k sin picos, filtro espacial leve, sin reducir color.
   classic1000:{ key: 'classic1000',label: 'Clásico 480p · 1000', width: '480', videoBitrate: '1000k', bufsize: '2000k', audioBitrate: '128k', audioRate: '48000', preset: 'fast', x264Params: 'rc-lookahead=30:ref=3:bframes=2:aq-mode=2:aq-strength=1.0:me=hex:subme=7:scenecut=0', denoise: 'hqdn3d=1.0:1.0:0:0', threads: 4 },
@@ -30,6 +32,9 @@ export const OUTPUT_PROFILES = {
   // - forceCfr: reparte los cuadros a ritmo uniforme. Con cadencia natural, FUTV repetía
   //   marcas de tiempo durante ~1 s cada ~33 s (fuente 29.97 marcada como 30).
   eventodeportivohd:{ key: 'eventodeportivohd', label: 'Evento Deportivo HD', width: '720', videoBitrate: '2600k', maxrate: '3000k', bufsize: '4500k', audioBitrate: '128k', preset: 'faster', x264Params: 'rc-lookahead=30:ref=3:bframes=2:aq-mode=2:aq-strength=1.0', threads: 6, forceCfr: true },
+  // Evento Deportivo SD — 480p para deportes con menos red. Mismas herramientas y ritmo
+  // uniforme que el HD; VBR 1500k / tope 1800k / VBV 3600k.
+  eventodeportivosd:{ key: 'eventodeportivosd', label: 'Evento Deportivo SD', width: '480', videoBitrate: '1500k', maxrate: '1800k', bufsize: '3600k', audioBitrate: '128k', preset: 'faster', x264Params: 'rc-lookahead=30:ref=3:bframes=2:aq-mode=2:aq-strength=1.0', threads: 4, forceCfr: true },
 };
 export const profileScaleFilter = (profile, height = profile.width) => profile.scaleFilter || `scale=-2:${height}`;
 export const profileLevelArgs = (profile) => (profile.level ? ['-level:v', profile.level] : []);
@@ -39,7 +44,7 @@ export const isVbrSportsProfile = (profile) => VBR_SPORTS_PROFILES.has(profile &
 // Rutas SRT históricas usan CBR (maxrate = bitrate); solo los perfiles VBR deportivos
 // aplican su tope ahí.
 export const srtMaxrate = (profile) => (isVbrSportsProfile(profile) ? profile.maxrate : profile.videoBitrate);
-export const NATURAL_CADENCE_PROFILES = new Set(['highquality', 'normal', 'classic1000', 'classic1000plus', 'deportes1200']);
+export const NATURAL_CADENCE_PROFILES = new Set(['highquality', 'classic1000', 'classic1000plus', 'deportes1200']);
 // GOP: perfiles clásicos fijan keyint_min = g y sc_threshold 0; los que declaran
 // scThreshold permiten keyframes por corte y fuerzan un IDR cada 2 s.
 export const profileGopArgs = (profile, gop) => (profile.scThreshold
