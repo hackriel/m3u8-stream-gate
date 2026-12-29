@@ -121,7 +121,7 @@ const FOXMAS_SRT_OBS_INGEST_URL = `srt://${getVpsHost()}:9005?streamid=foxmas&la
 const FOX_SRT_OBS_INGEST_URL = `srt://${getVpsHost()}:9006?streamid=fox&latency=2000000`;
 const SRT_INTERNAL_SOURCE_URL = "srt://obs";
 
-type OutputProfile = "passthrough" | "highquality" | "hd720" | "normal" | "normalpro" | "classic1000" | "classic1000plus" | "deportes1200";
+type OutputProfile = "passthrough" | "highquality" | "hd720" | "normal" | "normalpro" | "classic1000" | "classic1000plus" | "deportes1200" | "eventodeportivo";
 const DEFAULT_OUTPUT_PROFILE: OutputProfile = "normal";
 const OUTPUT_PROFILE_LABELS: Record<OutputProfile, string> = {
   passthrough: "Passthrough · tal cual lo manda OBS (sin re-encode)",
@@ -132,6 +132,7 @@ const OUTPUT_PROFILE_LABELS: Record<OutputProfile, string> = {
   classic1000: "Clásico · 480p CBR 1000k + AAC 128k (ahorro de red)",
   classic1000plus: "Clásico Plus · 480p CBR 1000k + AAC 128k (medium, más detalle)",
   deportes1200: "Deportes · 540p VBR 1250k (pico 1600k) + AAC 96k",
+  eventodeportivo: "Evento Deportivo · 540p VBR 1800k (pico 2300k) + AAC 128k",
 };
 const OUTPUT_PROFILE_SHORT_LABELS: Record<OutputProfile, string> = {
   passthrough: "COPY",
@@ -142,9 +143,10 @@ const OUTPUT_PROFILE_SHORT_LABELS: Record<OutputProfile, string> = {
   classic1000: "CLÁSICO 480",
   classic1000plus: "CLÁSICO PLUS",
   deportes1200: "DEPORTES 540",
+  eventodeportivo: "EVENTO DEPORTIVO",
 };
 const VALID_OUTPUT_PROFILES = new Set<string>([
-  "passthrough", "highquality", "hd720", "normal", "normalpro", "classic1000", "classic1000plus", "deportes1200",
+  "passthrough", "highquality", "hd720", "normal", "normalpro", "classic1000", "classic1000plus", "deportes1200", "eventodeportivo",
 ]);
 // IDs SRT ingest: arrancan por defecto en Passthrough (sin re-encode).
 const SRT_INGEST_INDEXES = new Set<number>([16, 18, 20, 21, 22, 23, DISNEY8_SRT_INDEX]);
@@ -3025,6 +3027,7 @@ export default function EmisorM3U8Panel() {
                 <option value="classic1000">{OUTPUT_PROFILE_LABELS.classic1000}</option>
                 <option value="classic1000plus">{OUTPUT_PROFILE_LABELS.classic1000plus}</option>
                 <option value="deportes1200">{OUTPUT_PROFILE_LABELS.deportes1200}</option>
+                <option value="eventodeportivo">{OUTPUT_PROFILE_LABELS.eventodeportivo}</option>
               </select>
               <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
                 {outputProfile === 'passthrough'
@@ -3035,6 +3038,8 @@ export default function EmisorM3U8Panel() {
                   ? 'Máxima nitidez (720p · CBR 4000k · AAC 192k · preset faster · GOP 2s · main profile). Ideal para deportes y fuentes que llegan a 3-4 Mbps (SRT/OBS, FOX+, FOX, Teletica, Canal 6, Disney 8). Consume ~2x CPU y ~2x ancho de banda que Normal; si la fuente llega por debajo de 2 Mbps no vas a ganar detalle.'
                   : outputProfile === 'hd720'
                   ? 'HD 720p (3000k promedio, picos a 3600k · buffer 2s · preset faster · 6 hilos · AAC 128k · cadencia natural). Es el mismo bitrate que recomienda YouTube para 720p30 y el escalón 720p de la escalera Netflix. Nitidez HD real con ~25% menos datos que Alta Calidad y sin riesgo de congelones (mismo preset rápido que Normal).'
+                  : outputProfile === 'eventodeportivo'
+                  ? 'Evento Deportivo · 540p (VBR 1800k promedio, pico 2300k · compresión medium · AAC 128k 48 kHz · cadencia natural · keyframe cada 2s y en cortes · sin filtro de suavizado). Total esperado ~1950 kbps por cliente y nunca más de 2500. Menos tamaño de imagen que Normal, pero más datos por cada punto: pensado para que el balón y los paneos se vean limpios. Es una prueba: compáralo en Laboratorio durante un partido antes de dejarlo en vivo.'
                   : outputProfile === 'deportes1200'
                   ? 'Deportes · 540p (VBR 1250k promedio, pico 1600k · compresión medium · AAC 96k 48 kHz · cadencia natural · keyframe cada 2s y en cortes · desentrelazado automático). Total esperado ~1400 kbps por cliente. Pensado para que las jugadas rápidas se suavicen en vez de ponerse borrosas de golpe. No es HD: confírmalo en Laboratorio durante un partido antes de usarlo en vivo.'
                   : outputProfile === 'classic1000plus'

@@ -57,3 +57,5 @@
 - [x] Indicador azul independiente en señales activas y Uptime: seis pruebas de paquetes, silencio, falta de audio, caducidad y cambios de sesión aprobadas; ambas pantallas y teléfono verificados con datos simulados.
 - [ ] Confirmar indicador con canales reales después de actualizar VPS y publicar el panel: requiere despliegue del usuario.
 - [x] Analizar qué aparatos de los clientes reproducen HEVC usando el user-agent que ya registra el panel (hevc-device-fit.js + ventana de visores); 8 pruebas y pantalla verificada con la mezcla real de aparatos. Verlo con clientes reales requiere update.sh en el VPS.
+- [x] Formato de prueba «Evento Deportivo» (540p, VBR 1800k, tope 2300k + audio 128k) en panel, servidor y Laboratorio; codificación real verificada a 30 y 60 fps.
+- [ ] Comparar Evento Deportivo contra Normal Pro con FUTV real: requiere update.sh en el VPS y publicar el panel.

@@ -92,8 +92,8 @@ test('Real local capture, seven encodes and persisted results complete without s
     let state;
     for(let i=0;i<150;i++) { state=await (await fetch(base,{headers})).json(); if(!state.active) break; await new Promise(r=>setTimeout(r,200)); }
     assert.equal(state.history[0]?.status,'completed',JSON.stringify(state.history[0]));
-    assert.deepEqual(state.history[0].results.map(r => r.profile), ['normal','normalpro','sportsdetail','sportsclean','classic1000','deportes1200','classic1000plus']);
-    assert.equal(state.history[0].profiles.filter(p => p.experimental).length,5);
+    assert.deepEqual(state.history[0].results.map(r => r.profile), ['normal','normalpro','sportsdetail','sportsclean','classic1000','deportes1200','classic1000plus','eventodeportivo']);
+    assert.equal(state.history[0].profiles.filter(p => p.experimental).length,6);
     assert.ok(state.history[0].results.every(r=>r.videoKbps>0 && r.speed>0));
     assert.ok(state.history[0].results.every(r=>r.frames>0 && r.assessment));
     const downloadPath = `/${state.history[0].id}/classic1000/download`;
@@ -106,7 +106,7 @@ test('Real local capture, seven encodes and persisted results complete without s
     assert.equal(JSON.parse(await fs.readFile(path.join(root,'data','laboratory-results.json'),'utf8'))[0].channel,'futv');
     assert.ok((await fs.readdir(live)).includes('playlist.m3u8'));
   } finally { await lab.stop(); await new Promise(r=>server.close(r)); await fs.rm(root,{recursive:true,force:true}); }
-// Siete codificaciones reales sobre la misma muestra: preset medium + bwdif +
+// Ocho codificaciones reales sobre la misma muestra: preset medium + bwdif +
 // deportes1200 superan los 5s por defecto del runner. El proyecto los levanta
 // con `bun run test` (script "test" en package.json).
 });

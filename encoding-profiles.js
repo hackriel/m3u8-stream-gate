@@ -31,14 +31,24 @@ export const OUTPUT_PROFILES = {
   // - lookahead 40, qcomp 0.7, aq-mode 3: más bits al movimiento y al césped.
   // - psy-rd 0.8,0 y deblock 1,1: cuando faltan bits, suavizado en vez de bloques.
   deportes1200:{ key: 'deportes1200', label: 'Deportes · 540p', width: '540', scaleFilter: 'bwdif=mode=send_frame:parity=auto:deint=interlaced,scale=-2:540:flags=lanczos,format=yuv420p', level: '3.1', videoBitrate: '1250k', maxrate: '1600k', bufsize: '3200k', audioBitrate: '96k', audioRate: '48000', preset: 'medium', x264Params: 'rc-lookahead=40:bframes=3:b-adapt=2:ref=3:open-gop=0:aq-mode=3:aq-strength=0.9:qcomp=0.7:psy-rd=0.8,0:deblock=1,1', threads: 4, scThreshold: '40', forceKeyFrames: 'expr:gte(t,n_forced*2)', inputFflags: '+genpts+discardcorrupt', audioFilter: 'aresample=async=1:first_pts=0' },
+  // Evento Deportivo · 540p — prueba para deportes rápidos (pedido Dic 2026).
+  // Menos píxeles que 720p y más bits por píxel: el movimiento se mantiene limpio.
+  // - VBR 1800k / tope 2300k / VBV 3600k: con audio 128k el pico total queda bajo 2500 kbps.
+  // - Sin hqdn3d: no se suaviza el césped ni el balón; lanczos al reducir ya limpia el ruido.
+  // - psy-rd y deblock por defecto (hay bits de sobra frente a Deportes · 540p).
+  // - Nivel 4.0: admite 540p a 60 fps cuando la fuente llega así (cadencia natural, no se inventan cuadros).
+  eventodeportivo:{ key: 'eventodeportivo', label: 'Evento Deportivo · 540p', width: '540', scaleFilter: 'bwdif=mode=send_frame:parity=auto:deint=interlaced,scale=-2:540:flags=lanczos,format=yuv420p', level: '4.0', videoBitrate: '1800k', maxrate: '2300k', bufsize: '3600k', audioBitrate: '128k', audioRate: '48000', preset: 'medium', x264Params: 'rc-lookahead=40:bframes=3:b-adapt=2:ref=4:open-gop=0:aq-mode=3:aq-strength=0.9:qcomp=0.7:me=umh:subme=8', threads: 6, scThreshold: '40', forceKeyFrames: 'expr:gte(t,n_forced*2)', inputFflags: '+genpts+discardcorrupt', audioFilter: 'aresample=async=1:first_pts=0' },
   hd720:      { key: 'hd720',      label: 'HD 720p (3000k)', width: '720', videoBitrate: '3000k', maxrate: '3600k', bufsize: '6000k', audioBitrate: '128k', preset: 'faster', x264Params: 'rc-lookahead=25:ref=3:bframes=2:aq-mode=2:aq-strength=1.0', threads: 6 },
 };
 export const profileScaleFilter = (profile, height = profile.width) => profile.scaleFilter || `scale=-2:${height}`;
 export const profileLevelArgs = (profile) => (profile.level ? ['-level:v', profile.level] : []);
-// Rutas SRT históricas usan CBR (maxrate = bitrate); solo perfiles VBR declarados
-// explícitamente (deportes1200) aplican su tope ahí, para no alterar hd720.
-export const srtMaxrate = (profile) => (profile.key === 'deportes1200' ? profile.maxrate : profile.videoBitrate);
-export const NATURAL_CADENCE_PROFILES = new Set(['highquality', 'normal', 'normalpro', 'classic1000', 'classic1000plus', 'hd720', 'deportes1200']);
+// Perfiles deportivos VBR: aplican su tope también en rutas SRT y fuerzan audio estéreo 48 kHz.
+export const VBR_SPORTS_PROFILES = new Set(['deportes1200', 'eventodeportivo']);
+export const isVbrSportsProfile = (profile) => VBR_SPORTS_PROFILES.has(profile && profile.key);
+// Rutas SRT históricas usan CBR (maxrate = bitrate); solo los perfiles VBR deportivos
+// aplican su tope ahí, para no alterar hd720.
+export const srtMaxrate = (profile) => (isVbrSportsProfile(profile) ? profile.maxrate : profile.videoBitrate);
+export const NATURAL_CADENCE_PROFILES = new Set(['highquality', 'normal', 'normalpro', 'classic1000', 'classic1000plus', 'hd720', 'deportes1200', 'eventodeportivo']);
 // GOP: perfiles clásicos fijan keyint_min = g y sc_threshold 0; los que declaran
 // scThreshold permiten keyframes por corte y fuerzan un IDR cada 2 s.
 export const profileGopArgs = (profile, gop) => (profile.scThreshold

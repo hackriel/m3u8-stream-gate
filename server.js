@@ -1,4 +1,4 @@
-import { OUTPUT_PROFILES, profileScaleFilter, profileLevelArgs, srtMaxrate, NATURAL_CADENCE_PROFILES, profileGopArgs, mergeFflags, profileAudioFilterArgs } from './encoding-profiles.js';
+import { OUTPUT_PROFILES, profileScaleFilter, profileLevelArgs, srtMaxrate, isVbrSportsProfile, NATURAL_CADENCE_PROFILES, profileGopArgs, mergeFflags, profileAudioFilterArgs } from './encoding-profiles.js';
 import { tdmaxLoginHeaders, describeLoginFailure } from './tdmax-login.js';
 import express from 'express';
 import { classifyHealth } from './health-level.js';
@@ -1830,7 +1830,7 @@ const startSrtIngest = (process_id) => {
     '-c:a', 'aac',
     '-b:a', aBitrate,
     '-ar', '48000',
-    ...(stageProfile.key === 'deportes1200' ? ['-ac', '2'] : []),
+    ...(isVbrSportsProfile(stageProfile) ? ['-ac', '2'] : []),
     '-max_muxing_queue_size', '1024',
     '-reset_timestamps', '1',
     '-f', 'hls',
@@ -5495,7 +5495,7 @@ app.post('/api/emit', async (req, res) => {
             '-c:a', 'aac',
             '-b:a', aBitrate,
             '-ar', '48000',
-            ...(stageProfile.key === 'deportes1200' ? ['-ac', '2'] : []),
+            ...(isVbrSportsProfile(stageProfile) ? ['-ac', '2'] : []),
             '-max_muxing_queue_size', '1024',
             '-reset_timestamps', '1',
             '-f', 'hls',
@@ -6923,7 +6923,7 @@ app.post('/api/emit/files', upload.array('files', 10), async (req, res) => {
         '-vf', `${profileScaleFilter(outputProfile)}${outputProfile.denoise ? ',' + outputProfile.denoise : ''}`,
         '-r', '30', ...profileGopArgs(outputProfile, '60'), ...profileAudioFilterArgs(outputProfile)
       ];
-      audioParams = outputProfile.key === 'deportes1200'
+      audioParams = isVbrSportsProfile(outputProfile)
         ? ['-c:a', 'aac', '-b:a', outputProfile.audioBitrate, '-ar', '48000', '-ac', '2']
         : ['-c:a', 'aac', '-b:a', outputProfile.audioBitrate, '-ar', '44100'];
     }

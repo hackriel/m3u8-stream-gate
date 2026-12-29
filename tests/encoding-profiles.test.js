@@ -83,3 +83,19 @@ test('Disney 8 RTMP keeps deportes1200 bitrate, cap and 540p scale', () => {
   assert.equal(val(out, '-b:v'), '1250k'); assert.equal(val(out, '-maxrate'), '1600k');
   assert.ok(val(out, '-vf').startsWith('bwdif=mode=send_frame:parity=auto:deint=interlaced,scale=-2:540:flags=lanczos'));
 });
+
+test('Evento Deportivo is 540p VBR 1800k and never exceeds 2500 kbps total', () => {
+  const p = OUTPUT_PROFILES.eventodeportivo;
+  const a = mainArgs(p, 30, '+genpts');
+  const kbps = (v) => Number(String(v).replace('k', ''));
+  assert.equal(p.label, 'Evento Deportivo · 540p');
+  assert.equal(val(a, '-b:v'), '1800k'); assert.equal(val(a, '-maxrate'), '2300k');
+  assert.ok(kbps(p.maxrate) + kbps(p.audioBitrate) <= 2500);
+  assert.ok(val(a, '-vf').includes('scale=-2:540')); assert.ok(!a.join(' ').includes('hqdn3d'));
+  assert.equal(val(a, '-force_key_frames'), 'expr:gte(t,n_forced*2)'); assert.equal(val(a, '-level:v'), '4.0');
+  assert.equal(val(a, '-ar'), '48000'); assert.equal(val(a, '-ac'), '2');
+  assert.ok(NATURAL_CADENCE_PROFILES.has('eventodeportivo'));
+  assert.equal(srtMaxrate(p), '2300k'); assert.equal(srtMaxrate(OUTPUT_PROFILES.hd720), '3000k');
+  const lab = laboratoryArgs('in', 'out', 'eventodeportivo');
+  assert.equal(val(lab, '-b:v'), '1800k'); assert.equal(val(lab, '-maxrate'), '2300k'); assert.equal(val(lab, '-b:a'), '128k');
+});
