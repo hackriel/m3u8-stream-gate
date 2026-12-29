@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { LAB_LIMITS, LAB_PROFILES, laboratoryArgs, summarizeBitratePeaks, snapshotPlaylist, createLaboratory, assessLaboratoryResult, mayAutoTest } from '../laboratory.js';
 
 test('All laboratory outputs keep video at 2000k with a 2000k ceiling and 128k audio', () => {
-  for (const profile of ['normal','normalpro','sportsdetail','sportsclean']) {
+  for (const profile of ['normal','sportsdetail','sportsclean']) {
     const args = laboratoryArgs('input', 'output', profile);
     for (const flag of ['-b:v', '-minrate', '-maxrate']) assert.equal(args[args.indexOf(flag) + 1], '2000k');
     assert.equal(args[args.indexOf('-b:a') + 1], '128k');
@@ -109,7 +109,7 @@ test('Real local capture, seven encodes and persisted results complete without s
     let state;
     for(let i=0;i<150;i++) { state=await (await fetch(base,{headers})).json(); if(!state.active) break; await new Promise(r=>setTimeout(r,200)); }
     assert.equal(state.history[0]?.status,'completed',JSON.stringify(state.history[0]));
-    assert.deepEqual(state.history[0].results.map(r => r.profile), ['normal','normalpro','sportsdetail','sportsclean','classic1000','deportes1200','classic1000plus','eventodeportivo']);
+    assert.deepEqual(state.history[0].results.map(r => r.profile), ['normal','sportsdetail','sportsclean','classic1000','deportes1200','classic1000plus','eventodeportivohd']);
     assert.equal(state.history[0].profiles.filter(p => p.experimental).length,6);
     assert.ok(state.history[0].results.every(r=>r.videoKbps>0 && r.speed>0));
     assert.ok(state.history[0].results.every(r=>r.bitratePeaks?.measuredSeconds > 0 && r.bitratePeaks.maxKbps > 0));

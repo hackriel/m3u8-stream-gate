@@ -1124,17 +1124,21 @@ const OUTPUT_PROFILE_STATE_FILE = path.join(__dirname, 'output-profiles.json');
 // OUTPUT_PROFILES vive en encoding-profiles.js
 // Perfiles retirados → se remapean al equivalente más cercano de la escalera nueva.
 // sd480/mid576 retirados (Oct 2026): el usuario reportó que "se pegaban" en
-// producción; todo lo que los usaba pasa a Normal / Normal Mejorado Pro.
+// producción; todo lo que los usaba pasa a Normal.
+// hd720/normalpro/eventodeportivo retirados (Dic 2026): HD pasa a Evento Deportivo HD, el resto a Normal.
 const LEGACY_PROFILE_ALIASES = {
-  sportspro: 'hd720',
-  sharp1800: 'normalpro',
-  balanced: 'normalpro',
+  sportspro: 'eventodeportivohd',
+  sharp1800: 'normal',
+  balanced: 'normal',
   eco1100: 'normal',
   optimized: 'normal',
   sports1500: 'normal',
-  sports1800: 'hd720',
+  sports1800: 'eventodeportivohd',
   sd480: 'normal',
-  mid576: 'normalpro',
+  mid576: 'normal',
+  hd720: 'eventodeportivohd',
+  normalpro: 'normal',
+  eventodeportivo: 'normal',
 };
 let outputProfileState = {};
 try {
@@ -5658,7 +5662,7 @@ app.post('/api/emit', async (req, res) => {
               const br = sdAudit.samples.map(x => x.br).filter(v => v != null);
               const avg = a => a.length ? (a.reduce((x, y) => x + y, 0) / a.length) : 0;
               sendLog(process_id, (sdAudit.warns > 0 || (drop - sdAudit.drop) > 0) ? 'warn' : 'info',
-                `🧪 Auditoría SD (60s): fps real ${fpsReal.toFixed(2)} · dup +${dup - sdAudit.dup} · drop +${drop - sdAudit.drop} · speed medio ${avg(sp).toFixed(3)}x (min ${sp.length ? Math.min(...sp).toFixed(2) : '-'}x) · bitrate medio ${Math.round(avg(br))}k (pico ${br.length ? Math.round(Math.max(...br)) : 0}k) · avisos de timestamp ${sdAudit.warns}`);
+                `🧪 Auditoría de cadencia (60s): fps real ${fpsReal.toFixed(2)} · dup +${dup - sdAudit.dup} · drop +${drop - sdAudit.drop} · speed medio ${avg(sp).toFixed(3)}x (min ${sp.length ? Math.min(...sp).toFixed(2) : '-'}x) · bitrate medio ${Math.round(avg(br))}k (pico ${br.length ? Math.round(Math.max(...br)) : 0}k) · avisos de timestamp ${sdAudit.warns}`);
               sdAudit.last = now;
               sdAudit.warns = 0;
               sdAudit.dup = dup;
@@ -8374,7 +8378,7 @@ function clAnalyze(pid) {
 
   // 6) Perfil vs audiencia
   if (viewersPeak >= 50 && target && target >= 3000) add('info', 'Mucha audiencia con perfil pesado',
-    `Pico de ${viewersPeak} visores con ${stats.profile_label}. Normal y Normal Mejorado Pro usan 2000 kbps de video; compara la imagen antes de reducir consumo. Los visores del origen no equivalen necesariamente a todos los clientes de XUI.`);
+    `Pico de ${viewersPeak} visores con ${stats.profile_label}. Normal usa 2000 kbps de video; compara la imagen antes de reducir consumo. Los visores del origen no equivalen necesariamente a todos los clientes de XUI.`);
 
   // 7) Bitrate real vs objetivo
   if (stats.bitrate_avg != null && target && stats.bitrate_avg < target * 0.7)
@@ -8415,7 +8419,7 @@ function clAnalyze(pid) {
       const tip = slow
         ? 'Hubo retraso de procesamiento; revisa recepción, carga y destino antes de atribuirlo al proveedor.'
         : heavy
-          ? 'Hubo presión de compresión, no prueba de mala recepción. Compara Normal y Normal Mejorado Pro sin subir bitrate.'
+          ? 'Hubo presión de compresión, no prueba de mala recepción. Compara Normal y Evento Deportivo HD en Laboratorio.'
           : 'En esa franja la cadencia se desordenó; si coincide con quejas, probá el perfil Normal (cadencia natural) en ese horario.';
       add('warn', `Observación ${from}–${to}`,
         `Entre las ${from} y las ${to} (hora de Costa Rica) se registró: ${[...new Set(r.reasons)].slice(0, 3).join(', ')}. ${tip} Son datos históricos; esos videos no se conservaron.`);

@@ -1,0 +1,4 @@
+ALTER TABLE public.emission_processes DROP CONSTRAINT IF EXISTS emission_processes_output_profile_check;
+UPDATE public.emission_processes SET output_profile = 'normal' WHERE output_profile IN ('normalpro', 'eventodeportivo');
+ALTER TABLE public.emission_processes ADD CONSTRAINT emission_processes_output_profile_check CHECK (output_profile IN ('passthrough', 'highquality', 'hd720', 'normal', 'normalpro', 'classic1000', 'classic1000plus', 'deportes1200', 'eventodeportivo', 'eventodeportivohd'));
+UPDATE public.emission_processes SET output_profile = 'eventodeportivohd' WHERE output_profile = 'hd720';

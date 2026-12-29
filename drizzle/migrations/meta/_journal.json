@@ -64,6 +64,13 @@
       "when": 1798565292972,
       "tag": "0008_add_eventodeportivo_output_profile",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798567714280,
+      "tag": "0009_add_eventodeportivohd_output_profile",
+      "breakpoints": true
     }
   ]
 }

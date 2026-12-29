@@ -59,3 +59,5 @@
 - [x] Analizar qué aparatos de los clientes reproducen HEVC usando el user-agent que ya registra el panel (hevc-device-fit.js + ventana de visores); 8 pruebas y pantalla verificada con la mezcla real de aparatos. Verlo con clientes reales requiere update.sh en el VPS.
 - [x] Formato de prueba «Evento Deportivo» (540p, VBR 1800k, tope 2300k + audio 128k) en panel, servidor y Laboratorio; codificación real verificada a 30 y 60 fps.
 - [ ] Comparar Evento Deportivo contra Normal Pro con FUTV real: requiere update.sh en el VPS y publicar el panel. El Laboratorio ahora mide pico máximo, segundos sobre 2000 kbps y racha continua más larga.
+- [x] Formato «Evento Deportivo HD» (720p, 2600k/tope 3000k, cuadros a ritmo uniforme) y retiro de HD 720p, Normal Mejorado Pro y Evento Deportivo 540p; probado con 2 minutos reales de FUTV: 58 intervalos irregulares → 0.
+- [ ] Ver Evento Deportivo HD en FUTV en vivo: requiere `update.sh` en el VPS, publicar el panel y la opinión del usuario en su pantalla.

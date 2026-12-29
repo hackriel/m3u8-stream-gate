@@ -55,10 +55,8 @@ test('Existing profiles are unchanged', () => {
     passthrough: { key: 'passthrough', label: 'Passthrough (sin re-encode)', width: '', videoBitrate: '', bufsize: '', audioBitrate: '', preset: '', x264Params: '', passthrough: true },
     highquality: { key: 'highquality', label: 'Alta Calidad', width: '720', videoBitrate: '4000k', bufsize: '8000k', audioBitrate: '192k', preset: 'faster', x264Params: 'rc-lookahead=30:ref=3:bframes=2', threads: 6 },
     normal: { key: 'normal', label: 'Normal', width: '720', videoBitrate: '2000k', bufsize: '4000k', audioBitrate: '128k', preset: 'veryfast', x264Params: '' },
-    normalpro: { key: 'normalpro', label: 'Normal Mejorado Pro', width: '720', videoBitrate: '2000k', bufsize: '4000k', audioBitrate: '128k', audioRate: '48000', preset: 'fast', x264Params: 'rc-lookahead=40:ref=4:bframes=3:aq-mode=3:aq-strength=1.1:me=umh:subme=8:scenecut=0', denoise: 'hqdn3d=1.5:1.5:6:6', threads: 6 },
     classic1000: { key: 'classic1000', label: 'Clásico 480p · 1000', width: '480', videoBitrate: '1000k', bufsize: '2000k', audioBitrate: '128k', audioRate: '48000', preset: 'fast', x264Params: 'rc-lookahead=30:ref=3:bframes=2:aq-mode=2:aq-strength=1.0:me=hex:subme=7:scenecut=0', denoise: 'hqdn3d=1.0:1.0:0:0', threads: 4 },
     classic1000plus: { key: 'classic1000plus', label: 'Clásico 480p · 1000 Plus', width: '480', videoBitrate: '1000k', bufsize: '2000k', audioBitrate: '128k', audioRate: '48000', preset: 'medium', x264Params: 'rc-lookahead=40:ref=4:bframes=3:aq-mode=2:aq-strength=1.0:me=umh:subme=8:scenecut=0', denoise: 'hqdn3d=1.0:1.0:0:0', threads: 6 },
-    hd720: { key: 'hd720', label: 'HD 720p (3000k)', width: '720', videoBitrate: '3000k', maxrate: '3600k', bufsize: '6000k', audioBitrate: '128k', preset: 'faster', x264Params: 'rc-lookahead=25:ref=3:bframes=2:aq-mode=2:aq-strength=1.0', threads: 6 },
   };
   for (const [k, v] of Object.entries(expected)) {
     assert.deepEqual(OUTPUT_PROFILES[k], v, k);
@@ -84,18 +82,25 @@ test('Disney 8 RTMP keeps deportes1200 bitrate, cap and 540p scale', () => {
   assert.ok(val(out, '-vf').startsWith('bwdif=mode=send_frame:parity=auto:deint=interlaced,scale=-2:540:flags=lanczos'));
 });
 
-test('Evento Deportivo is 540p VBR 1800k and never exceeds 2500 kbps total', () => {
-  const p = OUTPUT_PROFILES.eventodeportivo;
-  const a = mainArgs(p, 30, '+genpts');
-  const kbps = (v) => Number(String(v).replace('k', ''));
-  assert.equal(p.label, 'Evento Deportivo · 540p');
-  assert.equal(val(a, '-b:v'), '1800k'); assert.equal(val(a, '-maxrate'), '2300k');
-  assert.ok(kbps(p.maxrate) + kbps(p.audioBitrate) <= 2500);
-  assert.ok(val(a, '-vf').includes('scale=-2:540')); assert.ok(!a.join(' ').includes('hqdn3d'));
-  assert.equal(val(a, '-force_key_frames'), 'expr:gte(t,n_forced*2)'); assert.equal(val(a, '-level:v'), '4.0');
-  assert.equal(val(a, '-ar'), '48000'); assert.equal(val(a, '-ac'), '2');
-  assert.ok(NATURAL_CADENCE_PROFILES.has('eventodeportivo'));
-  assert.equal(srtMaxrate(p), '2300k'); assert.equal(srtMaxrate(OUTPUT_PROFILES.hd720), '3000k');
-  const lab = laboratoryArgs('in', 'out', 'eventodeportivo');
-  assert.equal(val(lab, '-b:v'), '1800k'); assert.equal(val(lab, '-maxrate'), '2300k'); assert.equal(val(lab, '-b:a'), '128k');
+test('Evento Deportivo HD is 720p VBR 2600k/3000k with uniform frame cadence and proven tools', () => {
+  const p = OUTPUT_PROFILES.eventodeportivohd;
+  const a = mainArgs(p);
+  assert.equal(p.label, 'Evento Deportivo HD');
+  assert.equal(val(a, '-b:v'), '2600k'); assert.equal(val(a, '-maxrate'), '3000k'); assert.equal(val(a, '-bufsize'), '4500k');
+  assert.equal(val(a, '-vf'), 'scale=-2:720'); assert.equal(val(a, '-preset'), 'faster'); assert.equal(val(a, '-b:a'), '128k');
+  assert.deepEqual(profileGopArgs(p, '60'), ['-g', '60', '-keyint_min', '60', '-sc_threshold', '0']);
+  // Ritmo uniforme: nunca cadencia natural (FUTV repetía marcas de tiempo cada ~33 s).
+  assert.equal(p.forceCfr, true); assert.ok(!NATURAL_CADENCE_PROFILES.has('eventodeportivohd'));
+  // Sin las herramientas de los perfiles retirados que rompían la imagen en la prueba.
+  for (const banned of ['me=umh', 'ref=4', 'bframes=3', 'aq-mode=3', 'hqdn3d']) assert.ok(!a.join(' ').includes(banned), banned);
+  assert.equal(srtMaxrate(p), '2600k');
+  const lab = laboratoryArgs('in', 'out', 'eventodeportivohd');
+  assert.equal(val(lab, '-b:v'), '2600k'); assert.equal(val(lab, '-maxrate'), '3000k'); assert.equal(val(lab, '-b:a'), '128k');
+});
+
+test('Retired profiles are gone from the catalog and the laboratory', () => {
+  for (const k of ['hd720', 'normalpro', 'eventodeportivo']) {
+    assert.equal(OUTPUT_PROFILES[k], undefined, k);
+    assert.throws(() => laboratoryArgs('in', 'out', k));
+  }
 });
