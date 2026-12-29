@@ -26,8 +26,29 @@ export interface ViewerDetail {
   connected_ms: number;
   last_seen_ms: number;
   last_path?: string;
+  hevc?: HevcFit | null;
   info?: ViewerInfo | null;
 }
+
+export interface HevcFit {
+  family: string;
+  fit: string;
+  note: string;
+}
+
+export interface HevcSummary {
+  total: number;
+  counts: Record<string, number>;
+  families: Record<string, number>;
+  verdict: string;
+}
+
+const HEVC_FIT_CLASS: Record<string, string> = {
+  probable: "font-medium text-emerald-400",
+  verificar: "font-medium text-amber-400",
+  no: "font-medium text-rose-400",
+  desconocido: "font-medium text-muted-foreground",
+};
 
 export interface BannedViewer {
   ip: string;
@@ -71,6 +92,7 @@ interface Props {
 export const ViewerDetailsDialog: React.FC<Props> = ({ open, onOpenChange, pid, channelName }) => {
   const [loading, setLoading] = useState(false);
   const [viewers, setViewers] = useState<ViewerDetail[] | null>(null);
+  const [hevcFit, setHevcFit] = useState<HevcSummary | null>(null);
   const [bans, setBans] = useState<BannedViewer[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busyIp, setBusyIp] = useState<string | null>(null);
@@ -88,6 +110,7 @@ export const ViewerDetailsDialog: React.FC<Props> = ({ open, onOpenChange, pid, 
       const data = await respV.json();
       if (!data?.success) throw new Error(data?.error || "No se pudo obtener el detalle");
       setViewers(data.viewers || []);
+      setHevcFit(data.hevc_fit || null);
       try {
         const bd = await respB.json();
         if (bd?.success) setBans(bd.bans || []);
@@ -95,6 +118,7 @@ export const ViewerDetailsDialog: React.FC<Props> = ({ open, onOpenChange, pid, 
     } catch (e) {
       setError(e instanceof Error ? e.message : "Error desconocido");
       setViewers(null);
+      setHevcFit(null);
     } finally {
       setLoading(false);
     }
@@ -181,6 +205,21 @@ export const ViewerDetailsDialog: React.FC<Props> = ({ open, onOpenChange, pid, 
               <div className="text-sm text-muted-foreground py-6 text-center">Nadie está consultando esta URL ahora mismo.</div>
             )}
 
+            {hevcFit && hevcFit.total > 0 && (
+              <div className="rounded-lg border border-border bg-muted/30 p-3 text-xs space-y-2">
+                <div className="font-medium">{hevcFit.verdict}</div>
+                <div className="flex flex-wrap gap-1">
+                  {Object.entries(hevcFit.families)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([family, n]) => (
+                      <span key={family} className="px-1.5 py-0.5 rounded border border-border text-muted-foreground">
+                        {family} · {n}
+                      </span>
+                    ))}
+                </div>
+              </div>
+            )}
+
             <div className="space-y-2">
               {viewers?.map((v, idx) => (
                 <div key={`${v.ip}-${idx}`} className="rounded-lg border border-border bg-muted/30 p-3 text-xs space-y-1">
@@ -209,6 +248,14 @@ export const ViewerDetailsDialog: React.FC<Props> = ({ open, onOpenChange, pid, 
                     <span className="text-muted-foreground">Cliente: </span>
                     <span className="font-medium">{guessClient(v.user_agent)}</span>
                   </div>
+                  {v.hevc && (
+                    <div className="flex items-start gap-1.5">
+                      <span className="text-muted-foreground">HEVC: </span>
+                      <span className={HEVC_FIT_CLASS[v.hevc.fit] || "font-medium"} title={v.hevc.note}>
+                        {v.hevc.family}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-1 pt-1">
                     {v.info?.hosting && (
                       <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/15 text-amber-400">

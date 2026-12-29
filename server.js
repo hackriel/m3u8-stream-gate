@@ -26,6 +26,7 @@ import { createLaboratory } from './laboratory.js';
 import { trackedProcessIds } from './process-telemetry.js';
 import { playlistOutputKbps } from './output-bitrate.js';
 import { createAudioMonitor } from './audio-monitor.js';
+import { summarizeHevcFit, classifyHevcFit } from './hevc-device-fit.js';
 import { compressionFinding, labSuggestion, normalizeHistoricalProfile } from './channel-life-rules.js';
 import { telecableInputArgs, classifyStreamFailure, quickRetryAllowed, legacyProxyPathAllowed, timestampFixAllowed, masterHasSeparateAudio } from './streaming-transport.js';
 import { isYouTubeDestination, validateYouTubeOutput, youtubeEncodingArgs, redactRtmpSecrets } from './youtube-output.js';
@@ -390,9 +391,10 @@ app.get('/api/viewers/details', async (req, res) => {
     connected_ms: now - v.firstSeen,
     last_seen_ms: now - v.lastSeen,
     last_path: v.lastPath,
+    hevc: classifyHevcFit(v.ua),
     info: await lookupIpInfo(v.ip),
   })));
-  res.json({ success: true, slug, count: viewers.length, ttl_ms: VIEWER_TTL_MS, viewers });
+  res.json({ success: true, slug, count: viewers.length, ttl_ms: VIEWER_TTL_MS, viewers, hevc_fit: summarizeHevcFit(viewers) });
 });
 
 // ───────────────────────────────────────────────────────────────────────
