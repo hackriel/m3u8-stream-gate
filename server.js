@@ -2429,6 +2429,7 @@ const WATCHDOG_START_TIMEOUT = 25000; // 25 segundos en starting sin primer fram
 const WATCHDOG_CHECK_INTERVAL = 10000; // Revisar cada 10 segundos
 const SCRAPED_WATCHDOG_START_TIMEOUT = 45000; // TDMax puede tardar más en reenganchar tras jitter del CDN
 const SCRAPED_WATCHDOG_STALL_TIMEOUT = 75000; // Dejar que FFmpeg agote más reintentos internos antes de matar
+const TDMAX_WATCHDOG_STALL_TIMEOUT = 40000; // Solo origen TDMax: reconectar antes si deja de producir video
 const RECOVERY_SCRAPE_ATTEMPTS = 3;
 const RECOVERY_SCRAPE_BACKOFF_MS = 2500;
 const AUTO_INGEST_PROCESSES = new Set();
@@ -2526,7 +2527,7 @@ setInterval(() => {
     if (status !== 'running') continue;
     if (!lastFrame) continue;
     
-    const stallTimeout = STABLE_SOURCE_PROCESSES.has(String(processId))
+    const legacyStallTimeout = STABLE_SOURCE_PROCESSES.has(String(processId))
       ? 60000
       : PROXY_PROCESSES.has(String(processId))
       ? 120000  // Tigo via Pi5: aguantar reloads de token (60s) + jitter SOCKS5 sin matar
@@ -2535,6 +2536,11 @@ setInterval(() => {
       : isScrapedProcess
       ? SCRAPED_WATCHDOG_STALL_TIMEOUT
       : WATCHDOG_STALL_TIMEOUT;
+    // La fuente se captura al crear el hijo: cambiar el selector no cambia
+    // el origen de una emisión que todavía sigue viva. Telecable/SRT intactos.
+    const stallTimeout = processData.tdmaxSource && !isSrtIngestProc
+      ? TDMAX_WATCHDOG_STALL_TIMEOUT
+      : legacyStallTimeout;
     const stalledMs = Date.now() - lastFrame;
     if (stalledMs > stallTimeout) {
       const stalledSecs = Math.floor(stalledMs / 1000);
@@ -5215,7 +5221,8 @@ app.post('/api/emit', async (req, res) => {
       status: 'starting',
       startTime: Date.now(),
       target_rtmp: target_rtmp,
-      source_m3u8: effectiveSourceM3u8
+      source_m3u8: effectiveSourceM3u8,
+      tdmaxSource: !isSrtIngest && !isTelecableSource && !!getRecoveryChannelConfig(String(process_id))
     };
     ffmpegProcesses.set(process_id, processInfo);
 
