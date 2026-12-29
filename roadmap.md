@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Canal 8: cambiar el valor predeterminado del panel/VPS y el archivo restaurado por update.sh a Normal; ocho pruebas aprobadas y panel con datos controlados verificado al abrir/recargar, sin modificar Canal 2/SRT ni emisiones reales. Usuario confirmó «Solo Canal 8».
+- [ ] Confirmar Canal 8 en Normal después de actualizar VPS y volver a emitirlo en Normal; requiere despliegue del usuario. No extender la persistencia a otros canales por este pedido.
+
 - [x] Reducir a 40s sin nuevos cuadros solo las emisiones de origen TDMax; conservar Telecable, SRT y arranque; 18 pruebas de watchdog, recuperación y transporte aprobadas sin tocar emisiones reales.
 - [ ] Verificar reconexión TDMax en VPS: requiere `update.sh` del usuario y un incidente real; la espera de detección no incluye el tiempo de volver a obtener/conectar la señal.
 

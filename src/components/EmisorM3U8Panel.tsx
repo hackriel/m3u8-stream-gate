@@ -148,15 +148,14 @@ const VALID_OUTPUT_PROFILES = new Set<string>([
 ]);
 // IDs SRT ingest: arrancan por defecto en Passthrough (sin re-encode).
 const SRT_INGEST_INDEXES = new Set<number>([16, 18, 20, 21, 22, 23, DISNEY8_SRT_INDEX]);
-// IDs HLS de baja prioridad (Canal 8 / Canal 2 Telecable): por petición del
-// usuario default a Passthrough — la señal sale tal cual llega del CDN
-// (sin compresión) para ahorrar CPU del VPS en canales poco vistos.
-const HLS_PASSTHROUGH_DEFAULT_INDEXES = new Set<number>([27, 28]);
+// Canal 2 conserva Passthrough por defecto; Canal 8 debe arrancar en Normal.
+const HLS_PASSTHROUGH_DEFAULT_INDEXES = new Set<number>([28]);
 // Set unificado de procesos a los que se les muestra la opción "Passthrough"
 // en el dropdown "Formato de salida".
 // Incluye:
 //   - SRT_INGEST (16/18/20/21/22/23): default passthrough.
-//   - HLS_PASSTHROUGH_DEFAULT (27/28): default passthrough.
+//   - HLS_PASSTHROUGH_DEFAULT (28): default passthrough.
+//   - Canal 8 (27): default Normal, Passthrough solo por elección explícita.
 //   - Resto de pids Telecable (0/11/13/14/15/24/25): el usuario puede elegir
 //     passthrough manualmente para ahorrar CPU cuando el HLS firmado de
 //     Telecable ya viene en buena calidad. La selección se persiste en
@@ -164,7 +163,7 @@ const HLS_PASSTHROUGH_DEFAULT_INDEXES = new Set<number>([27, 28]);
 const PASSTHROUGH_ALLOWED_INDEXES = new Set<number>([
   ...Array.from(SRT_INGEST_INDEXES),
   ...Array.from(HLS_PASSTHROUGH_DEFAULT_INDEXES),
-  0, DISNEY8_INDEX, 11, 13, 14, 15, 24, 25, 29,
+  0, DISNEY8_INDEX, 11, 13, 14, 15, 24, 25, CANAL8_URL_INDEX, 29,
 ]);
 const getDefaultOutputProfile = (processIndex: number): OutputProfile =>
   (SRT_INGEST_INDEXES.has(processIndex) || HLS_PASSTHROUGH_DEFAULT_INDEXES.has(processIndex))
